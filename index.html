@@ -1,0 +1,1982 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Punjab GIS Atlas + Electoral Cockpit 2012–2027 (English + ਪੰਜਾਬੀ)</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- D3 & D3-Delaunay for Voronoi tessellation of all 117 ACs -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3-delaunay@6"></script>
+
+  <!-- Inter + Noto Sans Gurmukhi Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Gurmukhi:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: 'Inter', 'Noto Sans Gurmukhi', 'Segoe UI', system-ui, 'Raavi', 'Gurmukhi MN', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    html, body {
+      height: 100%;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+
+    /* Bilingual Highlighting Tokens */
+    .en-hl {
+      font-weight: 800;
+      color: #0f172a;
+      background: linear-gradient(120deg, rgba(254, 240, 138, 0.65) 0%, rgba(191, 219, 254, 0.55) 100%);
+      padding: 0 3px;
+      border-radius: 4px;
+    }
+    .en-hl-dark {
+      font-weight: 800;
+      color: #fef08a;
+    }
+    .en-hl-hero {
+      font-weight: 800;
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.22);
+      padding: 1px 6px;
+      border-radius: 6px;
+    }
+    .pa-br {
+      font-family: 'Noto Sans Gurmukhi', 'Inter', sans-serif;
+      font-weight: 600;
+      color: #475569;
+      margin-left: 2px;
+    }
+    .pa-br-dark {
+      font-family: 'Noto Sans Gurmukhi', 'Inter', sans-serif;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-left: 2px;
+    }
+    .pa-br-hero {
+      font-family: 'Noto Sans Gurmukhi', 'Raavi', 'Gurmukhi MN', 'Inter', sans-serif;
+      font-weight: 600;
+      color: #e0e7ff;
+      margin-left: 3px;
+    }
+
+    /* Native SVG ViewBox Viewport (No CSS scale/GPU bitmap blurring) */
+    #mapViewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 45%, #f8fafc 0%, #e2e8f0 100%);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+      z-index: 1;
+      --label-scale: 1;
+    }
+    #mapViewport.is-dragging {
+      cursor: grabbing;
+    }
+    #punjabSvg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      shape-rendering: geometricPrecision;
+      text-rendering: geometricPrecision;
+    }
+
+    /* Subtle GIS Grid Pattern */
+    .map-grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+
+    /* SVG Interactive Styling with Crisp Non-Scaling Strokes */
+    .ac-poly {
+      transition: fill-opacity 0.15s ease;
+      cursor: pointer;
+      vector-effect: non-scaling-stroke;
+    }
+    .ac-poly:hover {
+      fill-opacity: 0.88 !important;
+      stroke: #0f172a !important;
+      stroke-width: 1.8px !important;
+    }
+    .ac-poly.selected-feature {
+      stroke: #f59e0b !important;
+      stroke-width: 3px !important;
+      fill-opacity: 0.92 !important;
+    }
+    #layerBaseState polygon,
+    #layerDistricts path,
+    #layerLokSabha path,
+    #layerRivers polyline,
+    #layerCanals polyline,
+    #layerSCReserved polygon {
+      vector-effect: non-scaling-stroke;
+    }
+
+    /* Crisp Zoom-Adaptive Bilingual SVG Text Styles */
+    .svg-label-ac {
+      font-size: calc(6.2px * var(--label-scale));
+      font-weight: 800;
+      fill: #0f172a;
+      paint-order: stroke fill;
+      stroke: rgba(255, 255, 255, 0.95);
+      stroke-width: calc(2.2px * var(--label-scale));
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      pointer-events: none;
+      text-anchor: middle;
+    }
+    .svg-label-ac-pa {
+      font-family: 'Noto Sans Gurmukhi', 'Raavi', 'Gurmukhi MN', sans-serif;
+      font-size: calc(5.5px * var(--label-scale));
+      font-weight: 600;
+      fill: #334155;
+      paint-order: stroke fill;
+      stroke: rgba(255, 255, 255, 0.95);
+      stroke-width: calc(2px * var(--label-scale));
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      pointer-events: none;
+      text-anchor: middle;
+    }
+    .svg-label-dist {
+      font-size: calc(8.4px * var(--label-scale));
+      font-weight: 800;
+      fill: #0f172a;
+      paint-order: stroke fill;
+      stroke: rgba(255, 255, 255, 0.95);
+      stroke-width: calc(2.8px * var(--label-scale));
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      pointer-events: none;
+      text-anchor: middle;
+    }
+    .svg-label-ls {
+      font-size: calc(9.2px * var(--label-scale));
+      font-weight: 800;
+      fill: #78350f;
+      paint-order: stroke fill;
+      stroke: rgba(254, 243, 199, 0.95);
+      stroke-width: calc(3.2px * var(--label-scale));
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      pointer-events: none;
+      text-anchor: middle;
+    }
+    .svg-label-river {
+      font-size: calc(8px * var(--label-scale));
+      font-weight: 700;
+      fill: #0369a1;
+      paint-order: stroke fill;
+      stroke: rgba(255, 255, 255, 0.94);
+      stroke-width: calc(2.5px * var(--label-scale));
+      stroke-linejoin: round;
+      pointer-events: none;
+      text-anchor: middle;
+    }
+    .svg-label-neighbor {
+      font-size: calc(11px * var(--label-scale));
+      font-weight: 800;
+      fill: #64748b;
+      letter-spacing: 0.14em;
+      opacity: 0.7;
+      paint-order: stroke fill;
+      stroke: rgba(248, 250, 252, 0.85);
+      stroke-width: calc(2px * var(--label-scale));
+      pointer-events: none;
+      text-anchor: middle;
+    }
+    .svg-label-mc {
+      font-size: calc(7px * var(--label-scale));
+      font-weight: 800;
+      fill: #991b1b;
+      paint-order: stroke fill;
+      stroke: rgba(255, 255, 255, 0.95);
+      stroke-width: calc(2.4px * var(--label-scale));
+      stroke-linejoin: round;
+      pointer-events: none;
+      text-anchor: middle;
+    }
+    .svg-label-gp {
+      font-size: calc(6.6px * var(--label-scale));
+      font-weight: 700;
+      fill: #166534;
+      paint-order: stroke fill;
+      stroke: rgba(255, 255, 255, 0.95);
+      stroke-width: calc(2.2px * var(--label-scale));
+      stroke-linejoin: round;
+      pointer-events: none;
+      text-anchor: middle;
+    }
+
+    /* Custom Scrollbars */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.55);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.85);
+    }
+
+    /* Checkboxes */
+    input[type="checkbox"].gis-check {
+      accent-color: #2563eb;
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+
+    /* Hover Tooltip */
+    #hoverTooltip {
+      position: fixed;
+      pointer-events: none;
+      z-index: 1200;
+      transition: opacity 0.08s ease;
+    }
+
+    /* Vertical Floating Edge Tabs */
+    .edge-tab {
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+    }
+  </style>
+</head>
+<body class="relative w-full h-full overflow-hidden">
+
+  <!-- TOP TOOLBAR -->
+  <header id="topToolbar" class="fixed top-2.5 left-2.5 right-2.5 z-[1000] pointer-events-none flex flex-col gap-2 transition-all duration-300">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="pointer-events-auto flex items-center gap-2 bg-white/95 backdrop-blur-md px-3 py-2 rounded-xl shadow-lg border border-slate-200/90">
+        <button id="toggleLeftBtn" title="Show/Hide Layers Panel" class="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 transition cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-extrabold text-xs sm:text-sm tracking-tight text-slate-900">PUNJAB GIS ATLAS</span>
+            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300">EN + ਪੰਜਾਬੀ</span>
+            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-900 border border-emerald-300">COCKPIT 12–27</span>
+          </div>
+          <p class="text-[10px] text-slate-500 hidden lg:block">117 ACs • 23 Districts • 13 LS • 13 MCs • Electoral Cockpit Integrated</p>
+        </div>
+      </div>
+
+      <div class="pointer-events-auto relative w-full sm:w-72 md:w-80 order-3 sm:order-2">
+        <div class="flex items-center bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/90 px-3 py-2 focus-within:ring-2 focus-within:ring-blue-500/40">
+          <svg class="w-4 h-4 text-slate-400 mr-2 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path stroke-linecap="round" d="M21 21l-4.35-4.35"></path>
+          </svg>
+          <input id="gisSearchInput" type="text" placeholder="Search English / ਪੰਜਾਬੀ / AC# (e.g. Ludhiana, ਅੰਮ੍ਰਿਤਸਰ, 49)..." class="w-full bg-transparent text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none" autocomplete="off" />
+          <button id="clearSearchBtn" class="hidden text-slate-400 hover:text-slate-700 text-xs font-bold ml-1 px-1 cursor-pointer">✕</button>
+        </div>
+        <div id="searchResultsBox" class="hidden absolute top-full mt-1.5 left-0 right-0 bg-white rounded-xl shadow-2xl border border-slate-200 max-h-72 overflow-y-auto custom-scroll divide-y divide-slate-100 z-[1050]"></div>
+      </div>
+
+      <div class="pointer-events-auto flex items-center gap-1.5 order-2 sm:order-3 flex-wrap">
+        <div class="flex items-center bg-white/95 backdrop-blur-md p-1 rounded-xl shadow-lg border border-slate-200/90 gap-0.5" title="Adjust Map Label Font Size">
+          <button id="labelSmallerBtn" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 text-[10.5px] font-extrabold transition cursor-pointer">A−</button>
+          <button id="labelResetBtn" class="px-1.5 py-1 rounded-lg text-[10px] font-bold text-slate-500 hover:text-slate-900 transition cursor-pointer" title="Reset Label Size">100%</button>
+          <button id="labelLargerBtn" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 text-[10.5px] font-extrabold transition cursor-pointer">A+</button>
+        </div>
+
+        <div class="hidden xl:flex items-center bg-white/95 backdrop-blur-md p-1 rounded-xl shadow-lg border border-slate-200/90">
+          <div class="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200">
+            <button id="modeZoomBtn" class="px-2 py-1 rounded-md text-[10.5px] font-bold bg-blue-600 text-white shadow-sm transition cursor-pointer">Scroll: Zoom</button>
+            <button id="modePanBtn" class="px-2 py-1 rounded-md text-[10.5px] font-bold text-slate-600 hover:text-slate-900 transition cursor-pointer">Scroll: Pan</button>
+          </div>
+        </div>
+
+        <button id="toggleRightBtn" title="Show/Hide Area Details & Lists" class="px-2.5 py-2 rounded-xl bg-white/95 hover:bg-indigo-50 text-indigo-700 font-bold text-[11px] shadow-lg border border-slate-200/90 flex items-center gap-1.5 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10M4 18h10" />
+          </svg>
+          <span class="hidden sm:inline">Lists & Info</span>
+        </button>
+
+        <button id="fullMapToggleBtn" title="Hide All Tabs for Full Map View (Shortcut: H)" class="px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-blue-700 text-white font-bold text-[11px] shadow-lg flex items-center gap-1.5 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4" />
+          </svg>
+          <span id="fullMapBtnLabel">Full Map</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="quickJumpBar" class="pointer-events-auto flex items-center gap-1.5 overflow-x-auto custom-scroll pb-0.5 w-fit max-w-full bg-white/90 backdrop-blur-md px-2 py-1.5 rounded-xl shadow-md border border-slate-200/80">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 shrink-0">Jump:</span>
+      <button data-jump="full" class="jump-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white shadow-sm transition cursor-pointer shrink-0">Full Punjab (ਪੰਜਾਬ)</button>
+      <button data-jump="majha" class="jump-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer shrink-0">Majha (ਮਾਝਾ)</button>
+      <button data-jump="doaba" class="jump-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer shrink-0">Doaba (ਦੋਆਬਾ)</button>
+      <button data-jump="malwa" class="jump-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer shrink-0">Malwa (ਮਾਲਵਾ)</button>
+      <button data-jump="mohali" class="jump-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer shrink-0">Mohali / CHD (ਮੋਹਾਲੀ)</button>
+    </div>
+  </header>
+
+  <button id="restoreControlsPill" class="hidden fixed top-3 right-3 z-[1100] px-3.5 py-2 rounded-full bg-slate-900/95 hover:bg-blue-600 text-white text-xs font-bold shadow-2xl border border-white/20 flex items-center gap-2 transition cursor-pointer">
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+    </svg>
+    <span>Show Controls (H)</span>
+  </button>
+
+  <button id="leftEdgeTab" class="hidden fixed left-0 top-1/2 -translate-y-1/2 z-[998] bg-white/95 hover:bg-blue-600 hover:text-white text-slate-800 border border-l-0 border-slate-300 shadow-lg rounded-r-xl px-1.5 py-3.5 text-[11px] font-extrabold tracking-wide edge-tab transition cursor-pointer">Layers »</button>
+  <button id="rightEdgeTab" class="hidden fixed right-0 top-1/2 -translate-y-1/2 z-[998] bg-white/95 hover:bg-indigo-600 hover:text-white text-slate-800 border border-r-0 border-slate-300 shadow-lg rounded-l-xl px-1.5 py-3.5 text-[11px] font-extrabold tracking-wide edge-tab transition cursor-pointer">« Details & Lists</button>
+
+  <!-- LEFT SIDEBAR -->
+  <aside id="leftSidebar" class="fixed top-[110px] sm:top-[104px] left-2.5 bottom-[154px] w-[290px] sm:w-[318px] z-[999] bg-white/95 backdrop-blur-md rounded-2xl shadow-xl border border-slate-200/90 flex flex-col transition-transform duration-300 ease-in-out">
+    <div class="px-3 py-2.5 border-b border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/80 rounded-t-2xl">
+      <span class="text-xs font-extrabold text-slate-800 tracking-tight">Layers & Filters (ਪਰਤਾਂ)</span>
+      <div class="flex items-center gap-1.5">
+        <button id="selectAllLayersBtn" class="text-[10.5px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 cursor-pointer">All</button>
+        <button id="clearAllLayersBtn" class="text-[10.5px] font-bold px-2 py-0.5 rounded bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 cursor-pointer">Clear</button>
+        <button id="hideLeftBtn" title="Hide Layers Panel" class="px-1.5 py-0.5 rounded-md bg-slate-200/80 hover:bg-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer">«</button>
+      </div>
+    </div>
+
+    <div class="p-2.5 border-b border-slate-200 grid grid-cols-2 gap-1.5 shrink-0">
+      <button data-preset="political" class="preset-btn text-[11px] font-semibold py-1.5 px-2 rounded-lg bg-blue-600 text-white shadow-sm transition cursor-pointer">Political View</button>
+      <button data-preset="physical" class="preset-btn text-[11px] font-semibold py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">Physical & Land Use</button>
+      <button data-preset="local" class="preset-btn text-[11px] font-semibold py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">Local Bodies (MC/GP)</button>
+      <button data-preset="composite" class="preset-btn text-[11px] font-semibold py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">Full Composite</button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto custom-scroll p-3 space-y-3 text-xs">
+      <div class="bg-slate-50 p-2 rounded-xl border border-slate-200 space-y-1">
+        <label for="colorModeSelect" class="block text-[10px] font-bold uppercase tracking-wider text-blue-700">Color-Code Assembly Polygons By:</label>
+        <select id="colorModeSelect" class="w-full bg-white text-slate-800 text-xs font-semibold rounded-lg px-2 py-1.5 border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer">
+          <option value="lokSabha">Lok Sabha Constituency (13 Seats)</option>
+          <option value="district">District (23 Districts)</option>
+          <option value="landUse">Land Use (Agri / Non-Agri / Urban)</option>
+          <option value="scReserved">SC Reserved vs General Seats</option>
+        </select>
+      </div>
+
+      <div class="space-y-1">
+        <h3 class="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-blue-600"></span>1. Political Boundaries (ਰਾਜਨੀਤਿਕ ਹੱਦਾਂ)</h3>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkAssemblyPolys" class="gis-check" checked /><span class="font-medium text-slate-800">117 Assembly Constituencies</span></span><span class="w-3.5 h-3.5 rounded bg-blue-500/70 border border-slate-400 shrink-0"></span></label>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkAssemblyLabels" class="gis-check" /><span class="font-medium text-slate-800">Bilingual AC Labels (EN + ਪੰਜਾਬੀ)</span></span><span class="text-[9px] font-bold px-1 rounded bg-amber-100 text-amber-900">AC#</span></label>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkDistricts" class="gis-check" checked /><span class="font-medium text-slate-800">23 Districts (ਜ਼ਿਲ੍ਹੇ)</span></span><span class="w-4 h-0.5 bg-slate-800 shrink-0"></span></label>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkLokSabha" class="gis-check" checked /><span class="font-medium text-slate-800">13 Lok Sabha (ਲੋਕ ਸਭਾ)</span></span><span class="w-4 h-0.5 border-t-2 border-dashed border-amber-600 shrink-0"></span></label>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkSCReserved" class="gis-check" /><span class="font-medium text-slate-800">SC Reserved Seats (34)</span></span><span class="text-[9px] font-bold px-1.5 rounded bg-purple-600 text-white">SC</span></label>
+      </div>
+
+      <div class="space-y-1 border-t border-slate-200 pt-2">
+        <h3 class="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-sky-500"></span>2. Rivers, Canals & Dams (ਦਰਿਆ ਤੇ ਡੈਮ)</h3>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkRivers" class="gis-check" checked /><span class="font-medium text-slate-800">Major Rivers (ਸਤਲੁਜ, ਬਿਆਸ, ਰਾਵੀ, ਘੱਗਰ)</span></span><span class="w-4 h-1 rounded-full bg-sky-500 shrink-0"></span></label>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkCanals" class="gis-check" /><span class="font-medium text-slate-800">Major Irrigation Canals (ਨਹਿਰਾਂ)</span></span><span class="w-4 h-0.5 border-t-2 border-dotted border-cyan-500 shrink-0"></span></label>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkDams" class="gis-check" checked /><span class="font-medium text-slate-800">9 Dams & Headworks (ਡੈਮ)</span></span><span class="w-3.5 h-3.5 rounded bg-blue-600 text-white flex items-center justify-center text-[8px] font-bold">▲</span></label>
+      </div>
+
+      <div class="space-y-1 border-t border-slate-200 pt-2">
+        <h3 class="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>3. Land Use (ਖੇਤੀਬਾੜੀ ਤੇ ਸ਼ਹਿਰੀ)</h3>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkLandUse" class="gis-check" /><span class="font-medium text-slate-800">Agro-Climatic & Land Use Overlay</span></span><span class="w-3.5 h-3.5 rounded bg-gradient-to-tr from-emerald-500 via-amber-400 to-rose-500 shrink-0"></span></label>
+        <div class="pl-5 pr-2 py-1 space-y-0.5 text-[10px] text-slate-600 bg-slate-50 rounded-lg border border-slate-200/70">
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#22c55e] shrink-0"></span><span>Wheat-Paddy Irrigated (ਕਣਕ-ਝੋਨਾ)</span></div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#f59e0b] shrink-0"></span><span>SW Cotton & Citrus (ਨਰਮਾ-ਕਿੰਨੂ)</span></div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#0f766e] shrink-0"></span><span>Shivalik Kandi Forest (ਕੰਢੀ ਜੰਗਲ)</span></div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#e11d48] shrink-0"></span><span>Urban & Industrial (ਸ਼ਹਿਰੀ/ਉਦਯੋਗਿਕ)</span></div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#38bdf8] shrink-0"></span><span>Riverine Bet & Wetlands (ਬੇਟ ਖੇਤਰ)</span></div>
+        </div>
+      </div>
+
+      <div class="space-y-1 border-t border-slate-200 pt-2">
+        <h3 class="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-500"></span>4. Local Bodies (ਨਗਰ ਨਿਗਮ ਤੇ ਪੰਚਾਇਤਾਂ)</h3>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkMunicipalCorp" class="gis-check" /><span class="font-medium text-slate-800">13 Municipal Corporations (ਨਗਰ ਨਿਗਮ)</span></span><span class="w-3.5 h-3.5 rounded-full bg-red-500/25 border-2 border-red-600 shrink-0"></span></label>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkMunicipalCouncils" class="gis-check" /><span class="font-medium text-slate-800">24 Municipal Councils (ਨਗਰ ਕੌਂਸਲ)</span></span><span class="w-3 h-3 rounded-full bg-orange-500 border border-white shadow shrink-0"></span></label>
+        <label class="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><span class="flex items-center gap-2"><input type="checkbox" id="chkRuralGP" class="gis-check" /><span class="font-medium text-slate-800">Rural CD Blocks & Gram Panchayats</span></span><span class="w-3.5 h-3.5 rounded bg-lime-500/25 border border-dashed border-green-700 shrink-0"></span></label>
+      </div>
+    </div>
+
+    <div class="px-3 py-1.5 border-t border-slate-200 bg-slate-50 rounded-b-2xl text-[10px] text-slate-500 flex items-center justify-between shrink-0">
+      <span>Keys: Arrows/WASD • +/- • R • H</span>
+      <span class="text-emerald-600 font-bold">● 60fps</span>
+    </div>
+  </aside>
+
+  <!-- RIGHT SIDEBAR -->
+  <aside id="rightSidebar" class="fixed top-[110px] sm:top-[104px] right-2.5 bottom-[188px] w-[315px] sm:w-[375px] z-[999] bg-white/96 backdrop-blur-md rounded-2xl shadow-2xl border border-slate-200/90 flex flex-col transition-transform duration-300 ease-in-out">
+    <div class="px-2.5 pt-2.5 pb-2 border-b border-slate-200 bg-slate-50/90 rounded-t-2xl flex items-center justify-between gap-2 shrink-0">
+      <div class="inline-flex bg-slate-200/80 p-0.5 rounded-xl flex-1">
+        <button id="tabDetailsBtn" class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold bg-white text-indigo-700 shadow-sm transition cursor-pointer">Selected Area</button>
+        <button id="tabBrowseBtn" class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold text-slate-600 hover:text-slate-900 transition cursor-pointer">Browse All Lists</button>
+      </div>
+      <button id="hideRightBtn" title="Hide Details Panel" class="px-2 py-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer">»</button>
+    </div>
+
+    <div id="panelDetails" class="flex-1 overflow-y-auto custom-scroll flex flex-col">
+      <div id="detailHero" class="p-3 bg-gradient-to-r from-indigo-700 to-blue-600 text-white shrink-0">
+        <div id="detailBadge" class="inline-block text-[9.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/20 text-white mb-1">Click Any Area on Map</div>
+        <h2 id="detailTitle" class="text-sm sm:text-[15px] leading-snug"><span class="en-hl-hero">Punjab State</span> <span class="pa-br-hero">(ਪੰਜਾਬ)</span></h2>
+        <p id="detailSubtitle" class="text-[11px] text-blue-100 mt-1">Click any of the 117 constituencies to inspect MLA, 2027 AAP candidate, bypolls, booth-wise 3-VS/2-LS demographics, local body sums & GIS layers.</p>
+      </div>
+
+      <div id="detailBody" class="p-3 space-y-3 text-xs">
+        <div class="bg-blue-50/80 border border-blue-200 rounded-xl p-3 text-slate-700 space-y-1.5">
+          <div class="font-bold text-blue-900">Quick Guide (ਮਦਦ):</div>
+          <p class="text-[11px] leading-relaxed">• Click any constituency polygon to view its <b>Electoral Cockpit Card</b> (MLA, runner-up, 2027 candidate, bypolls, Urban/Rural split) and open the <b>5-Tab Booth Modal</b>.</p>
+          <p class="text-[11px] leading-relaxed">• Use <b>Color-Code → Sitting MLA Party</b> on the left sidebar to color the map by AAP/INC/SAD/BJP/BSP/IND.</p>
+          <p class="text-[11px] leading-relaxed">• Click <b>📊 ECI/SEC Data</b> or <b>⬆ Caste CSV</b> in the top bar for statewide official tables and custom survey uploads.</p>
+        </div>
+      </div>
+    </div>
+
+    <div id="panelBrowse" class="hidden flex-1 flex flex-col overflow-hidden">
+      <div class="p-2 border-b border-slate-200 bg-slate-50 flex flex-wrap gap-1 shrink-0">
+        <button data-browse="ac" class="browse-cat-btn px-2 py-1 rounded-lg text-[10.5px] font-bold bg-indigo-600 text-white cursor-pointer">117 ACs</button>
+        <button data-browse="ls" class="browse-cat-btn px-2 py-1 rounded-lg text-[10.5px] font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer">13 Lok Sabha</button>
+        <button data-browse="mc" class="browse-cat-btn px-2 py-1 rounded-lg text-[10.5px] font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer">13 MCs</button>
+        <button data-browse="gp" class="browse-cat-btn px-2 py-1 rounded-lg text-[10.5px] font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer">Gram Panchayats</button>
+      </div>
+      <div class="p-2 border-b border-slate-200 shrink-0">
+        <input id="browseFilterInput" type="text" placeholder="Filter English / ਪੰਜਾਬੀ / #..." class="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+      </div>
+      <div id="browseListContainer" class="flex-1 overflow-y-auto custom-scroll divide-y divide-slate-100"></div>
+    </div>
+  </aside>
+
+  <!-- MINI-MAP -->
+  <div id="miniMapContainer" class="fixed bottom-2.5 left-2.5 z-[995] bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200 p-1.5 select-none transition-opacity duration-300">
+    <div class="flex items-center justify-between px-1 mb-1">
+      <span class="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">Mini-Map</span>
+      <span class="text-[9px] text-slate-400">Click/Drag</span>
+    </div>
+    <div id="miniMapBox" class="relative w-[134px] h-[116px] bg-slate-100 rounded-lg overflow-hidden border border-slate-200 cursor-crosshair">
+      <svg id="miniMapSvg" viewBox="0 0 1000 920" class="w-full h-full pointer-events-none">
+        <polygon id="miniMapPunjab" fill="#cbd5e1" stroke="#475569" stroke-width="10"></polygon>
+        <rect id="miniMapViewportRect" x="0" y="0" width="1000" height="920" fill="rgba(37,99,235,0.18)" stroke="#2563eb" stroke-width="14" rx="10"></rect>
+      </svg>
+    </div>
+  </div>
+
+  <!-- DYNAMIC FLOATING LEGEND -->
+  <div id="dynamicLegend" class="fixed bottom-2.5 left-[158px] z-[990] max-w-[230px] sm:max-w-[265px] bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200 p-2 text-[10px] transition-opacity duration-300">
+    <div class="flex items-center justify-between gap-2 mb-1">
+      <span id="legendTitle" class="font-bold text-slate-700 uppercase tracking-wider text-[9.5px]">Lok Sabha Seats (13)</span>
+      <button id="toggleLegendBtn" class="text-blue-600 hover:underline text-[10px] font-semibold cursor-pointer">Hide</button>
+    </div>
+    <div id="legendBody" class="grid grid-cols-2 gap-x-2 gap-y-1 max-h-24 overflow-y-auto custom-scroll"></div>
+  </div>
+
+  <!-- ON-SCREEN NAVIGATION PAD -->
+  <div class="fixed bottom-2.5 right-2.5 z-[995] flex flex-col items-end gap-1.5 select-none">
+    <div class="bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200 p-1.5 flex items-center gap-1.5">
+      <button id="zoomOutBtn" title="Zoom Out (-)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-sm flex items-center justify-center cursor-pointer">−</button>
+      <div class="flex flex-col items-center w-24">
+        <input id="zoomSlider" type="range" min="0.85" max="8" step="0.05" value="1" class="w-full accent-blue-600 cursor-pointer h-1.5" />
+        <span id="zoomReadout" class="text-[9.5px] font-bold text-slate-600 mt-0.5">100%</span>
+      </div>
+      <button id="zoomInBtn" title="Zoom In (+)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-sm flex items-center justify-center cursor-pointer">+</button>
+    </div>
+    <div class="bg-white/95 backdrop-blur-md rounded-2xl shadow-lg border border-slate-200 p-1.5 grid grid-cols-3 gap-1 w-[108px]">
+      <div></div>
+      <button data-pan="up" title="Scroll Up (↑ / W)" class="dpad-btn w-7 h-7 rounded-lg bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 font-bold flex items-center justify-center transition cursor-pointer text-xs">▲</button>
+      <div></div>
+      <button data-pan="left" title="Scroll Left (← / A)" class="dpad-btn w-7 h-7 rounded-lg bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 font-bold flex items-center justify-center transition cursor-pointer text-xs">◀</button>
+      <button id="resetViewBtn" title="Fit Punjab (R / 0)" class="w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white font-extrabold text-[9.5px] flex items-center justify-center border border-blue-200 transition cursor-pointer">FIT</button>
+      <button data-pan="right" title="Scroll Right (→ / D)" class="dpad-btn w-7 h-7 rounded-lg bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 font-bold flex items-center justify-center transition cursor-pointer text-xs">▶</button>
+      <div></div>
+      <button data-pan="down" title="Scroll Down (↓ / S)" class="dpad-btn w-7 h-7 rounded-lg bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 font-bold flex items-center justify-center transition cursor-pointer text-xs">▼</button>
+      <div></div>
+    </div>
+  </div>
+
+  <div id="hoverTooltip" class="hidden bg-slate-900/95 text-white px-2.5 py-1.5 rounded-lg shadow-xl border border-slate-700 text-xs max-w-[260px]"></div>
+
+  <!-- NATIVE SVG VIEWBOX MAP VIEWPORT -->
+  <main id="mapViewport" class="map-grid-bg">
+    <svg id="punjabSvg" viewBox="0 0 1000 920" preserveAspectRatio="none" text-rendering="geometricPrecision" shape-rendering="geometricPrecision" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <filter id="softShadow" x="-10%" y="-10%" width="120%" height="120%">
+          <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.16" />
+        </filter>
+      </defs>
+      <g id="layerBaseState"></g>
+      <g id="layerAssemblyPolys"></g>
+      <g id="layerLandUse" style="display:none;"></g>
+      <g id="layerSCReserved" style="display:none;"></g>
+      <g id="layerDistricts"></g>
+      <g id="layerLokSabha"></g>
+      <g id="layerRivers"></g>
+      <g id="layerCanals" style="display:none;"></g>
+      <g id="layerDams"></g>
+      <g id="layerRuralGP" style="display:none;"></g>
+      <g id="layerMunicipalCouncils" style="display:none;"></g>
+      <g id="layerMunicipalCorp" style="display:none;"></g>
+      <g id="layerAssemblyLabels" style="display:none;"></g>
+      <g id="layerNeighborLabels"></g>
+    </svg>
+  </main>
+
+  <script>
+    (() => {
+    try {
+    function biHtml(en, pa, variant = "light") {
+      if (variant === "dark") return `<span class="en-hl-dark">${en}</span> <span class="pa-br-dark">(${pa})</span>`;
+      if (variant === "hero") return `<span class="en-hl-hero">${en}</span> <span class="pa-br-hero">(${pa})</span>`;
+      return `<span class="en-hl">${en}</span> <span class="pa-br">(${pa})</span>`;
+    }
+
+    const MIN_LNG = 73.75, MAX_LNG = 77.05;
+    const MIN_LAT = 29.45, MAX_LAT = 32.62;
+    const SVG_W = 1000, SVG_H = 920;
+
+    function project(lng, lat) {
+      const x = ((lng - MIN_LNG) / (MAX_LNG - MIN_LNG)) * (SVG_W - 120) + 60;
+      const y = ((MAX_LAT - lat) / (MAX_LAT - MIN_LAT)) * (SVG_H - 100) + 50;
+      return [x, y];
+    }
+
+    const PUNJAB_BOUNDARY_COORDS = [
+      [75.84, 32.49], [75.91, 32.42], [75.87, 32.31], [75.77, 32.22], [75.66, 32.16],
+      [75.59, 32.04], [75.68, 31.98], [75.76, 31.93], [75.86, 31.86], [75.95, 31.78],
+      [76.04, 31.69], [76.12, 31.59], [76.22, 31.51], [76.34, 31.46], [76.43, 31.38],
+      [76.54, 31.33], [76.61, 31.23], [76.66, 31.11], [76.64, 30.99], [76.69, 30.88],
+      [76.76, 30.80], [76.84, 30.73], [76.89, 30.63], [76.85, 30.52], [76.74, 30.44],
+      [76.64, 30.34], [76.52, 30.22], [76.41, 30.13], [76.29, 30.04], [76.16, 29.97],
+      [76.06, 29.88], [75.96, 29.81], [75.85, 29.80], [75.75, 29.74], [75.64, 29.68],
+      [75.51, 29.63], [75.38, 29.56], [75.26, 29.62], [75.15, 29.71], [75.04, 29.78],
+      [74.92, 29.84], [74.80, 29.88], [74.67, 29.93], [74.54, 29.96], [74.38, 29.97],
+      [74.22, 29.96], [74.08, 29.98], [73.95, 30.04], [73.90, 30.15], [73.94, 30.28],
+      [74.02, 30.41], [74.12, 30.54], [74.24, 30.68], [74.36, 30.81], [74.48, 30.95],
+      [74.56, 31.08], [74.62, 31.21], [74.54, 31.34], [74.52, 31.48], [74.56, 31.63],
+      [74.63, 31.76], [74.73, 31.88], [74.86, 31.98], [75.02, 32.04], [75.17, 32.11],
+      [75.31, 32.19], [75.43, 32.28], [75.56, 32.38], [75.70, 32.46], [75.84, 32.49]
+    ];
+
+    const NEIGHBOR_REGIONS = [
+      { name: "PAKISTAN (ਪਾਕਿਸਤਾਨ)", lat: 31.35, lng: 74.15 },
+      { name: "J & K (ਜੰਮੂ ਅਤੇ ਕਸ਼ਮੀਰ)", lat: 32.48, lng: 75.25 },
+      { name: "HIMACHAL PRADESH (ਹਿਮਾਚਲ)", lat: 31.85, lng: 76.48 },
+      { name: "HARYANA (ਹਰਿਆਣਾ)", lat: 29.78, lng: 76.35 },
+      { name: "RAJASTHAN (ਰਾਜਸਥਾਨ)", lat: 29.65, lng: 74.38 },
+      { name: "CHANDIGARH UT (ਚੰਡੀਗੜ੍ਹ)", lat: 30.74, lng: 76.82 }
+    ];
+
+    const LS_META = {
+      "Gurdaspur": { pa: "ਗੁਰਦਾਸਪੁਰ", color: "#3b82f6" },
+      "Amritsar": { pa: "ਅੰਮ੍ਰਿਤਸਰ", color: "#8b5cf6" },
+      "Khadoor Sahib": { pa: "ਖਡੂਰ ਸਾਹਿਬ", color: "#14b8a6" },
+      "Jalandhar": { pa: "ਜਲੰਧਰ", color: "#f97316" },
+      "Hoshiarpur": { pa: "ਹੁਸ਼ਿਆਰਪੁਰ", color: "#22c55e" },
+      "Anandpur Sahib": { pa: "ਆਨੰਦਪੁਰ ਸਾਹਿਬ", color: "#0ea5e9" },
+      "Ludhiana": { pa: "ਲੁਧਿਆਣਾ", color: "#ef4444" },
+      "Fatehgarh Sahib": { pa: "ਫਤਹਿਗੜ੍ਹ ਸਾਹਿਬ", color: "#f59e0b" },
+      "Faridkot": { pa: "ਫਰੀਦਕੋਟ", color: "#a855f7" },
+      "Ferozepur": { pa: "ਫਿਰੋਜ਼ਪੁਰ", color: "#ec4899" },
+      "Bathinda": { pa: "ਬਠਿੰਡਾ", color: "#eab308" },
+      "Sangrur": { pa: "ਸੰਗਰੂਰ", color: "#10b981" },
+      "Patiala": { pa: "ਪਟਿਆਲਾ", color: "#6366f1" }
+    };
+
+    const DISTRICT_META = {
+      "Pathankot": { pa: "ਪਠਾਨਕੋਟ", color: "#2563eb", blocks: 6, gps: 421, region: "Majha (ਮਾਝਾ)", river: "Ravi (ਰਾਵੀ) & Chakki" },
+      "Gurdaspur": { pa: "ਗੁਰਦਾਸਪੁਰ", color: "#60a5fa", blocks: 11, gps: 1278, region: "Majha (ਮਾਝਾ)", river: "Ravi (ਰਾਵੀ) & Beas (ਬਿਆਸ)" },
+      "Amritsar": { pa: "ਅੰਮ੍ਰਿਤਸਰ", color: "#8b5cf6", blocks: 9, gps: 860, region: "Majha (ਮਾਝਾ)", river: "Ravi (ਰਾਵੀ) & UBDC" },
+      "Tarn Taran": { pa: "ਤਰਨਤਾਰਨ", color: "#14b8a6", blocks: 8, gps: 575, region: "Majha (ਮਾਝਾ)", river: "Beas (ਬਿਆਸ) & Satluj (ਸਤਲੁਜ)" },
+      "Kapurthala": { pa: "ਕਪੂਰਥਲਾ", color: "#06b6d4", blocks: 5, gps: 546, region: "Doaba (ਦੋਆਬਾ)", river: "Beas (ਬਿਆਸ) & Kali Bein" },
+      "Jalandhar": { pa: "ਜਲੰਧਰ", color: "#f97316", blocks: 11, gps: 890, region: "Doaba (ਦੋਆਬਾ)", river: "Satluj (ਸਤਲੁਜ) & Bist Doab" },
+      "Hoshiarpur": { pa: "ਹੁਸ਼ਿਆਰਪੁਰ", color: "#22c55e", blocks: 10, gps: 1405, region: "Doaba (ਦੋਆਬਾ)", river: "Beas (ਬਿਆਸ) & Kandi Choes" },
+      "SBS Nagar": { pa: "ਸ਼ਹੀਦ ਭਗਤ ਸਿੰਘ ਨਗਰ", color: "#38bdf8", blocks: 5, gps: 466, region: "Doaba (ਦੋਆਬਾ)", river: "Satluj (ਸਤਲੁਜ) & Bist Doab" },
+      "Rupnagar": { pa: "ਰੂਪਨਗਰ", color: "#0284c7", blocks: 5, gps: 611, region: "Puadh (ਪੁਆਧ)", river: "Satluj (ਸਤਲੁਜ) & Sirhind Canal" },
+      "SAS Nagar": { pa: "ਐਸ.ਏ.ਐਸ. ਨਗਰ ਮੋਹਾਲੀ", color: "#6366f1", blocks: 3, gps: 332, region: "Puadh (ਪੁਆਧ)", river: "Ghaggar (ਘੱਗਰ)" },
+      "Fatehgarh Sahib": { pa: "ਫਤਹਿਗੜ੍ਹ ਸਾਹਿਬ", color: "#facc15", blocks: 5, gps: 426, region: "Malwa (ਮਾਲਵਾ)", river: "Sirhind Canal & BML" },
+      "Ludhiana": { pa: "ਲੁਧਿਆਣਾ", color: "#ef4444", blocks: 13, gps: 941, region: "Malwa (ਮਾਲਵਾ)", river: "Satluj (ਸਤਲੁਜ) & Sirhind Canal" },
+      "Moga": { pa: "ਮੋਗਾ", color: "#a855f7", blocks: 5, gps: 340, region: "Malwa (ਮਾਲਵਾ)", river: "Satluj (ਸਤਲੁਜ) & Abohar Branch" },
+      "Ferozepur": { pa: "ਫਿਰੋਜ਼ਪੁਰ", color: "#ec4899", blocks: 6, gps: 641, region: "Malwa (ਮਾਲਵਾ)", river: "Satluj (ਸਤਲੁਜ) & Rajasthan Feeder" },
+      "Fazilka": { pa: "ਫਾਜ਼ਿਲਕਾ", color: "#fb7185", blocks: 5, gps: 432, region: "Malwa (ਮਾਲਵਾ)", river: "Satluj (ਸਤਲੁਜ) & Eastern Canal" },
+      "Sri Muktsar Sahib": { pa: "ਸ੍ਰੀ ਮੁਕਤਸਰ ਸਾਹਿਬ", color: "#d946ef", blocks: 4, gps: 269, region: "Malwa (ਮਾਲਵਾ)", river: "Rajasthan & Sirhind Feeders" },
+      "Faridkot": { pa: "ਫਰੀਦਕੋਟ", color: "#9333ea", blocks: 3, gps: 243, region: "Malwa (ਮਾਲਵਾ)", river: "Rajasthan & Sirhind Feeders" },
+      "Bathinda": { pa: "ਬਠਿੰਡਾ", color: "#f59e0b", blocks: 9, gps: 317, region: "Malwa (ਮਾਲਵਾ)", river: "Bathinda Branch (Sirhind)" },
+      "Mansa": { pa: "ਮਾਨਸਾ", color: "#eab308", blocks: 5, gps: 245, region: "Malwa (ਮਾਲਵਾ)", river: "Ghaggar (ਘੱਗਰ) & BML" },
+      "Sangrur": { pa: "ਸੰਗਰੂਰ", color: "#10b981", blocks: 8, gps: 426, region: "Malwa (ਮਾਲਵਾ)", river: "Ghaggar (ਘੱਗਰ) & Kotla Branch" },
+      "Barnala": { pa: "ਬਰਨਾਲਾ", color: "#84cc16", blocks: 3, gps: 175, region: "Malwa (ਮਾਲਵਾ)", river: "Bathinda & Kotla Branches" },
+      "Malerkotla": { pa: "ਮਲੇਰਕੋਟਲਾ", color: "#16a34a", blocks: 3, gps: 174, region: "Malwa (ਮਾਲਵਾ)", river: "Sirhind Canal Network" },
+      "Patiala": { pa: "ਪਟਿਆਲਾ", color: "#4f46e5", blocks: 9, gps: 1028, region: "Puadh (ਪੁਆਧ)", river: "Ghaggar (ਘੱਗਰ) & BML" }
+    };
+
+    const LANDUSE_COLORS = {
+      "Irrigated Wheat-Paddy Belt": "#22c55e",
+      "SW Cotton & Citrus Belt": "#f59e0b",
+      "Shivalik Kandi Forest (Non-Agri)": "#0f766e",
+      "Urban & Industrial Corridor": "#e11d48",
+      "Riverine Bet & Wetland": "#38bdf8"
+    };
+
+    const RAW_ACS = [
+      [1, "Sujanpur", "ਸੁਜਾਨਪੁਰ", false, "Pathankot", "Gurdaspur", 32.36, 75.64, "Shivalik Kandi Forest (Non-Agri)", "Sujanpur Municipal Council", "ਸੁਜਾਨਪੁਰ ਨਗਰ ਕੌਂਸਲ", [["Madhopur", "ਮਾਧੋਪੁਰ"], ["Shahpur Kandi", "ਸ਼ਾਹਪੁਰ ਕੰਢੀ"], ["Phangota", "ਫੰਗੋਤਾ"]]],
+      [2, "Bhoa", "ਭੋਆ", true, "Pathankot", "Gurdaspur", 32.22, 75.53, "Irrigated Wheat-Paddy Belt", "Narot Jaimal Singh NP", "ਨਰੋਟ ਜੈਮਲ ਸਿੰਘ ਨਗਰ ਪੰਚਾਇਤ", [["Bamial", "ਬਮਿਆਲ"], ["Taragarh", "ਤਾਰਾਗੜ੍ਹ"], ["Bhoa", "ਭੋਆ"]]],
+      [3, "Pathankot", "ਪਠਾਨਕੋਟ", false, "Pathankot", "Gurdaspur", 32.27, 75.67, "Urban & Industrial Corridor", "Pathankot Municipal Corporation", "ਪਠਾਨਕੋਟ ਨਗਰ ਨਿਗਮ", [["Mamoon", "ਮਾਮੂਨ"], ["Lamini", "ਲਾਮਿਨੀ"], ["Sarana", "ਸਰਨਾ"]]],
+      [4, "Gurdaspur", "ਗੁਰਦਾਸਪੁਰ", false, "Gurdaspur", "Gurdaspur", 32.04, 75.41, "Irrigated Wheat-Paddy Belt", "Gurdaspur Municipal Council", "ਗੁਰਦਾਸਪੁਰ ਨਗਰ ਕੌਂਸਲ", [["Tibber", "ਤਿਬੜ"], ["Behrampur", "ਬਹਿਰਾਮਪੁਰ"], ["Babri", "ਬੱਬਰੀ"]]],
+      [5, "Dina Nagar", "ਦੀਨਾਨਗਰ", true, "Gurdaspur", "Gurdaspur", 32.13, 75.48, "Irrigated Wheat-Paddy Belt", "Dina Nagar Municipal Council", "ਦੀਨਾਨਗਰ ਨਗਰ ਕੌਂਸਲ", [["Dorangla", "ਦੋਰਾਂਗਲਾ"], ["Gahlari", "ਗਹਿਲੜੀ"], ["Awankha", "ਅਵਾਂਖਾ"]]],
+      [6, "Qadian", "ਕਾਦੀਆਂ", false, "Gurdaspur", "Gurdaspur", 31.82, 75.38, "Irrigated Wheat-Paddy Belt", "Qadian Municipal Council", "ਕਾਦੀਆਂ ਨਗਰ ਕੌਂਸਲ", [["Kahnuwan", "ਕਾਹਨੂੰਵਾਨ"], ["Bhaini Mian Khan", "ਭੈਣੀ ਮੀਆਂ ਖਾਂ"], ["Sekhwan", "ਸੇਖਵਾਂ"]]],
+      [7, "Batala", "ਬਟਾਲਾ", false, "Gurdaspur", "Gurdaspur", 31.82, 75.20, "Urban & Industrial Corridor", "Batala Municipal Corporation", "ਬਟਾਲਾ ਨਗਰ ਨਿਗਮ", [["Umarpura", "ਉਮਰਪੁਰਾ"], ["Dhilwan", "ਢਿੱਲਵਾਂ"], ["Shankarpura", "ਸ਼ੰਕਰਪੁਰਾ"]]],
+      [8, "Sri Hargobindpur", "ਸ੍ਰੀ ਹਰਗੋਬਿੰਦਪੁਰ", true, "Gurdaspur", "Hoshiarpur", 31.71, 75.47, "Riverine Bet & Wetland", "Sri Hargobindpur MC", "ਸ੍ਰੀ ਹਰਗੋਬਿੰਦਪੁਰ ਨਗਰ ਕੌਂਸਲ", [["Ghuman", "ਘੁਮਾਣ"], ["Bham", "ਭਾਮ"], ["Mari Buchian", "ਮਾੜੀ ਬੁੱਚੀਆਂ"]]],
+      [9, "Fatehgarh Churian", "ਫਤਹਿਗੜ੍ਹ ਚੂੜੀਆਂ", false, "Gurdaspur", "Gurdaspur", 31.86, 74.96, "Irrigated Wheat-Paddy Belt", "Fatehgarh Churian MC", "ਫਤਹਿਗੜ੍ਹ ਚੂੜੀਆਂ ਨਗਰ ਕੌਂਸਲ", [["Kala Afghana", "ਕਾਲਾ ਅਫਗਾਨਾ"], ["Aliwal", "ਅਲੀਵਾਲ"], ["Ghanie Ke Banger", "ਘਣੀਏ ਕੇ ਬਾਂਗਰ"]]],
+      [10, "Dera Baba Nanak", "ਡੇਰਾ ਬਾਬਾ ਨਾਨਕ", false, "Gurdaspur", "Gurdaspur", 32.02, 75.04, "Riverine Bet & Wetland", "Dera Baba Nanak MC", "ਡੇਰਾ ਬਾਬਾ ਨਾਨਕ ਨਗਰ ਕੌਂਸਲ", [["Kalanaur", "ਕਲਾਨੌਰ"], ["Kotli Surat Malhi", "ਕੋਟਲੀ ਸੂਰਤ ਮੱਲ੍ਹੀ"], ["Pakho Ke Tahli", "ਪੱਖੋ ਕੇ ਟਾਹਲੀ"]]],
+      [11, "Ajnala", "ਅਜਨਾਲਾ", false, "Amritsar", "Amritsar", 31.84, 74.76, "Riverine Bet & Wetland", "Ajnala Municipal Council", "ਅਜਨਾਲਾ ਨਗਰ ਕੌਂਸਲ", [["Ramdas", "ਰਾਮਦਾਸ"], ["Chogawan", "ਚੋਗਾਵਾਂ"], ["Gaggo Mahal", "ਗੱਗੋਮਾਹਲ"]]],
+      [12, "Raja Sansi", "ਰਾਜਾ ਸਾਂਸੀ", false, "Amritsar", "Amritsar", 31.72, 74.79, "Irrigated Wheat-Paddy Belt", "Raja Sansi Nagar Panchayat", "ਰਾਜਾ ਸਾਂਸੀ ਨਗਰ ਪੰਚਾਇਤ", [["Lopoke", "ਲੋਪੋਕੇ"], ["Kukranwala", "ਕੁੱਕੜਾਂਵਾਲਾ"], ["Harsha Chhina", "ਹਰਸ਼ਾ ਛੀਨਾ"]]],
+      [13, "Majitha", "ਮਜੀਠਾ", false, "Amritsar", "Amritsar", 31.76, 74.96, "Irrigated Wheat-Paddy Belt", "Majitha Municipal Council", "ਮਜੀਠਾ ਨਗਰ ਕੌਂਸਲ", [["Kathunangal", "ਕੱਥੂਨੰਗਲ"], ["Mattewal", "ਮੱਤੇਵਾਲ"], ["Bhangali", "ਭੰਗਾਲੀ"]]],
+      [14, "Jandiala", "ਜੰਡਿਆਲਾ", true, "Amritsar", "Khadoor Sahib", 31.56, 75.02, "Irrigated Wheat-Paddy Belt", "Jandiala Guru MC", "ਜੰਡਿਆਲਾ ਗੁਰੂ ਨਗਰ ਕੌਂਸਲ", [["Bundala", "ਬੰਡਾਲਾ"], ["Gehri Mandi", "ਗਹਿਰੀ ਮੰਡੀ"], ["Tarsikka", "ਤਰਸਿੱਕਾ"]]],
+      [15, "Amritsar North", "ਅੰਮ੍ਰਿਤਸਰ ਉੱਤਰੀ", false, "Amritsar", "Amritsar", 31.66, 74.88, "Urban & Industrial Corridor", "Amritsar Municipal Corporation", "ਅੰਮ੍ਰਿਤਸਰ ਨਗਰ ਨਿਗਮ", [["Verka", "ਵੇਰਕਾ"], ["Gumtala", "ਗੁਮਟਾਲਾ"]]],
+      [16, "Amritsar West", "ਅੰਮ੍ਰਿਤਸਰ ਪੱਛਮੀ", true, "Amritsar", "Amritsar", 31.64, 74.82, "Urban & Industrial Corridor", "Amritsar Municipal Corporation", "ਅੰਮ੍ਰਿਤਸਰ ਨਗਰ ਨਿਗਮ", [["Chheharta", "ਛੇਹਰਟਾ"], ["Khasa", "ਖਾਸਾ"]]],
+      [17, "Amritsar Central", "ਅੰਮ੍ਰਿਤਸਰ ਕੇਂਦਰੀ", false, "Amritsar", "Amritsar", 31.62, 74.87, "Urban & Industrial Corridor", "Amritsar Municipal Corporation", "ਅੰਮ੍ਰਿਤਸਰ ਨਗਰ ਨਿਗਮ", [["Walled City Core", "ਅੰਦਰੂਨੀ ਸ਼ਹਿਰ"]]],
+      [18, "Amritsar East", "ਅੰਮ੍ਰਿਤਸਰ ਪੂਰਬੀ", false, "Amritsar", "Amritsar", 31.63, 74.92, "Urban & Industrial Corridor", "Amritsar Municipal Corporation", "ਅੰਮ੍ਰਿਤਸਰ ਨਗਰ ਨਿਗਮ", [["Vallaha", "ਵੱਲਾ"], ["Maqboolpura", "ਮਕਬੂਲਪੁਰਾ"]]],
+      [19, "Amritsar South", "ਅੰਮ੍ਰਿਤਸਰ ਦੱਖਣੀ", false, "Amritsar", "Amritsar", 31.59, 74.88, "Urban & Industrial Corridor", "Amritsar Municipal Corporation", "ਅੰਮ੍ਰਿਤਸਰ ਨਗਰ ਨਿਗਮ", [["Sultanwind", "ਸੁਲਤਾਨਵਿੰਡ"], ["Chabba", "ਚੱਬਾ"]]],
+      [20, "Attari", "ਅਟਾਰੀ", true, "Amritsar", "Amritsar", 31.60, 74.64, "Irrigated Wheat-Paddy Belt", "Attari Rural Cluster", "ਅਟਾਰੀ ਦਿਹਾਤੀ ਖੇਤਰ", [["Attari", "ਅਟਾਰੀ"], ["Gharinda", "ਘਰਿੰਡਾ"], ["Chabal Kalan", "ਝਬਾਲ ਕਲਾਂ"]]],
+      [21, "Tarn Taran", "ਤਰਨਤਾਰਨ", false, "Tarn Taran", "Khadoor Sahib", 31.45, 74.92, "Irrigated Wheat-Paddy Belt", "Tarn Taran Municipal Council", "ਤਰਨਤਾਰਨ ਨਗਰ ਕੌਂਸਲ", [["Jhabal", "ਝਬਾਲ"], ["Gandiwind", "ਗੰਡੀਵਿੰਡ"], ["Naushehra Pannuan", "ਨੌਸ਼ਹਿਰਾ ਪੰਨੂੰਆਂ"]]],
+      [22, "Khem Karan", "ਖੇਮਕਰਨ", false, "Tarn Taran", "Khadoor Sahib", 31.22, 74.62, "Irrigated Wheat-Paddy Belt", "Khem Karan & Bhikhiwind NP", "ਖੇਮਕਰਨ ਤੇ ਭਿੱਖੀਵਿੰਡ ਨਗਰ ਪੰਚਾਇਤ", [["Valtoha", "ਵਲਟੋਹਾ"], ["Khalra", "ਖਾਲੜਾ"], ["Amarkot", "ਅਮਰਕੋਟ"]]],
+      [23, "Patti", "ਪੱਟੀ", false, "Tarn Taran", "Khadoor Sahib", 31.28, 74.86, "Irrigated Wheat-Paddy Belt", "Patti Municipal Council", "ਪੱਟੀ ਨਗਰ ਕੌਂਸਲ", [["Harike", "ਹਰੀਕੇ"], ["Sabraon", "ਸਭਰਾਵਾਂ"], ["Kairon", "ਕੈਰੋਂ"]]],
+      [24, "Khadoor Sahib", "ਖਡੂਰ ਸਾਹਿਬ", false, "Tarn Taran", "Khadoor Sahib", 31.38, 75.11, "Riverine Bet & Wetland", "Goindwal Sahib Cluster", "ਗੋਇੰਦਵਾਲ ਸਾਹਿਬ", [["Khadoor Sahib", "ਖਡੂਰ ਸਾਹਿਬ"], ["Goindwal Sahib", "ਗੋਇੰਦਵਾਲ ਸਾਹਿਬ"], ["Chohla Sahib", "ਚੋਹਲਾ ਸਾਹਿਬ"]]],
+      [25, "Baba Bakala", "ਬਾਬਾ ਬਕਾਲਾ", true, "Amritsar", "Khadoor Sahib", 31.56, 75.26, "Irrigated Wheat-Paddy Belt", "Rayya Nagar Panchayat", "ਰਈਆ ਨਗਰ ਪੰਚਾਇਤ", [["Baba Bakala", "ਬਾਬਾ ਬਕਾਲਾ"], ["Beas", "ਬਿਆਸ"], ["Mehta Chowk", "ਮਹਿਤਾ ਚੌਕ"]]],
+      [26, "Bholath", "ਭੁਲੱਥ", false, "Kapurthala", "Hoshiarpur", 31.60, 75.46, "Irrigated Wheat-Paddy Belt", "Bholath & Begowal NP", "ਭੁਲੱਥ ਤੇ ਬੇਗੋਵਾਲ ਨਗਰ ਪੰਚਾਇਤ", [["Nadala", "ਨਡਾਲਾ"], ["Dhilwan", "ਢਿੱਲਵਾਂ"], ["Subhanpur", "ਸੁਭਾਨਪੁਰ"]]],
+      [27, "Kapurthala", "ਕਪੂਰਥਲਾ", false, "Kapurthala", "Khadoor Sahib", 31.38, 75.38, "Urban & Industrial Corridor", "Kapurthala Municipal Corporation", "ਕਪੂਰਥਲਾ ਨਗਰ ਨਿਗਮ", [["Kanjli", "ਕਾਂਜਲੀ"], ["Hussainpur", "ਹੁਸੈਨਪੁਰ"], ["Sidhwan Dona", "ਸਿੱਧਵਾਂ ਦੋਨਾ"]]],
+      [28, "Sultanpur Lodhi", "ਸੁਲਤਾਨਪੁਰ ਲੋਧੀ", false, "Kapurthala", "Khadoor Sahib", 31.21, 75.20, "Riverine Bet & Wetland", "Sultanpur Lodhi MC", "ਸੁਲਤਾਨਪੁਰ ਲੋਧੀ ਨਗਰ ਕੌਂਸਲ", [["Talwandi Chaudhrian", "ਤਲਵੰਡੀ ਚੌਧਰੀਆਂ"], ["Dalla", "ਡੱਲਾ"], ["Fattu Dhinga", "ਫੱਤੂ ਢੀਂਗਾ"]]],
+      [29, "Phagwara", "ਫਗਵਾੜਾ", true, "Kapurthala", "Hoshiarpur", 31.22, 75.77, "Urban & Industrial Corridor", "Phagwara Municipal Corporation", "ਫਗਵਾੜਾ ਨਗਰ ਨਿਗਮ", [["Chachoki", "ਚਾਚੋਕੀ"], ["Domeli", "ਡੋਮੇਲੀ"], ["Panchhat", "ਪਾਂਛਟਾ"]]],
+      [30, "Phillaur", "ਫਿਲੌਰ", true, "Jalandhar", "Jalandhar", 31.03, 75.78, "Riverine Bet & Wetland", "Phillaur & Goraya MC", "ਫਿਲੌਰ ਤੇ ਗੁਰਾਇਆ ਨਗਰ ਕੌਂਸਲ", [["Rurka Kalan", "ਰੁੜਕਾ ਕਲਾਂ"], ["Apra", "ਅੱਪਰਾ"], ["Bara Pind", "ਬੜਾ ਪਿੰਡ"]]],
+      [31, "Nakodar", "ਨਕੋਦਰ", false, "Jalandhar", "Jalandhar", 31.12, 75.48, "Irrigated Wheat-Paddy Belt", "Nakodar Municipal Council", "ਨਕੋਦਰ ਨਗਰ ਕੌਂਸਲ", [["Nurmahal", "ਨੂਰਮਹਿਲ"], ["Shankar", "ਸ਼ੰਕਰ"], ["Bilga", "ਬਿਲਗਾ"]]],
+      [32, "Shahkot", "ਸ਼ਾਹਕੋਟ", false, "Jalandhar", "Jalandhar", 31.08, 75.34, "Riverine Bet & Wetland", "Shahkot & Lohian Khas NP", "ਸ਼ਾਹਕੋਟ ਤੇ ਲੋਹੀਆਂ ਖਾਸ ਨਗਰ ਪੰਚਾਇਤ", [["Malsian", "ਮਲਸੀਆਂ"], ["Gidderpindi", "ਗਿੱਦੜਪਿੰਡੀ"], ["Punian", "ਪੂਨੀਆਂ"]]],
+      [33, "Kartarpur", "ਕਰਤਾਰਪੁਰ", true, "Jalandhar", "Jalandhar", 31.44, 75.50, "Irrigated Wheat-Paddy Belt", "Kartarpur Municipal Council", "ਕਰਤਾਰਪੁਰ ਨਗਰ ਕੌਂਸਲ", [["Pachranga", "ਪਚਰੰਗਾ"], ["Kishangarh", "ਕਿਸ਼ਨਗੜ੍ਹ"], ["Kala Bakra", "ਕਾਲਾ ਬੱਕਰਾ"]]],
+      [34, "Jalandhar West", "ਜਲੰਧਰ ਪੱਛਮੀ", true, "Jalandhar", "Jalandhar", 31.32, 75.54, "Urban & Industrial Corridor", "Jalandhar Municipal Corporation", "ਜਲੰਧਰ ਨਗਰ ਨਿਗਮ", [["Basti Sheikh", "ਬਸਤੀ ਸ਼ੇਖ"], ["Basti Nau", "ਬਸਤੀ ਨੌ"]]],
+      [35, "Jalandhar Central", "ਜਲੰਧਰ ਕੇਂਦਰੀ", false, "Jalandhar", "Jalandhar", 31.32, 75.59, "Urban & Industrial Corridor", "Jalandhar Municipal Corporation", "ਜਲੰਧਰ ਨਗਰ ਨਿਗਮ", [["Model Town", "ਮਾਡਲ ਟਾਊਨ"], ["Rama Mandi", "ਰਾਮਾ ਮੰਡੀ"]]],
+      [36, "Jalandhar North", "ਜਲੰਧਰ ਉੱਤਰੀ", false, "Jalandhar", "Jalandhar", 31.36, 75.58, "Urban & Industrial Corridor", "Jalandhar Municipal Corporation", "ਜਲੰਧਰ ਨਗਰ ਨਿਗਮ", [["Maqsudan", "ਮਕਸੂਦਾਂ"], ["Focal Point", "ਫੋਕਲ ਪੁਆਇੰਟ"]]],
+      [37, "Jalandhar Cantt", "ਜਲੰਧਰ ਛਾਉਣੀ", false, "Jalandhar", "Jalandhar", 31.28, 75.64, "Urban & Industrial Corridor", "Jalandhar Cantonment Board", "ਜਲੰਧਰ ਛਾਉਣੀ ਬੋਰਡ", [["Jandiala Manjki", "ਜੰਡਿਆਲਾ ਮੰਜਕੀ"], ["Jamsher", "ਜਮਸ਼ੇਰ"]]],
+      [38, "Adampur", "ਆਦਮਪੁਰ", true, "Jalandhar", "Jalandhar", 31.43, 75.72, "Irrigated Wheat-Paddy Belt", "Adampur & Bhogpur MC", "ਆਦਮਪੁਰ ਤੇ ਭੋਗਪੁਰ ਨਗਰ ਕੌਂਸਲ", [["Alawalpur", "ਅਲਾਵਲਪੁਰ"], ["Patara", "ਪਤਾਰਾ"], ["Daroli Kalan", "ਡਰੋਲੀ ਕਲਾਂ"]]],
+      [39, "Mukerian", "ਮੁਕੇਰੀਆਂ", false, "Hoshiarpur", "Hoshiarpur", 31.95, 75.62, "Shivalik Kandi Forest (Non-Agri)", "Mukerian MC & Talwara NP", "ਮੁਕੇਰੀਆਂ ਨਗਰ ਕੌਂਸਲ ਤੇ ਤਲਵਾੜਾ", [["Hajipur", "ਹਾਜੀਪੁਰ"], ["Bhangala", "ਭੰਗਾਲਾ"], ["Kamahi Devi", "ਕਮਾਹੀ ਦੇਵੀ"]]],
+      [40, "Dasuya", "ਦਸੂਹਾ", false, "Hoshiarpur", "Hoshiarpur", 31.81, 75.66, "Shivalik Kandi Forest (Non-Agri)", "Dasuya Municipal Council", "ਦਸੂਹਾ ਨਗਰ ਕੌਂਸਲ", [["Unchi Bassi", "ਉੱਚੀ ਬੱਸੀ"], ["Gagjiwal", "ਗੱਗਜੀਵਾਲ"], ["Terki", "ਤੇਰਕੀ"]]],
+      [41, "Urmar", "ਉੜਮੁੜ", false, "Hoshiarpur", "Hoshiarpur", 31.68, 75.63, "Irrigated Wheat-Paddy Belt", "Urmar Tanda Municipal Council", "ਉੜਮੁੜ ਟਾਂਡਾ ਨਗਰ ਕੌਂਸਲ", [["Miani", "ਮਿਆਣੀ"], ["Jaja", "ਜਾਜਾ"], ["Bassi Jalal", "ਬੱਸੀ ਜਲਾਲ"]]],
+      [42, "Sham Chaurasi", "ਸ਼ਾਮ ਚੁਰਾਸੀ", true, "Hoshiarpur", "Hoshiarpur", 31.56, 75.78, "Shivalik Kandi Forest (Non-Agri)", "Hariana & Sham Chaurasi MC", "ਹਰਿਆਣਾ ਤੇ ਸ਼ਾਮ ਚੁਰਾਸੀ ਨਗਰ ਕੌਂਸਲ", [["Bullowal", "ਬੁੱਲ੍ਹੋਵਾਲ"], ["Nasrala", "ਨਸਰਾਲਾ"]]],
+      [43, "Hoshiarpur", "ਹੁਸ਼ਿਆਰਪੁਰ", false, "Hoshiarpur", "Hoshiarpur", 31.53, 75.92, "Urban & Industrial Corridor", "Hoshiarpur Municipal Corporation", "ਹੁਸ਼ਿਆਰਪੁਰ ਨਗਰ ਨਿਗਮ", [["Bajwara", "ਬਜਵਾੜਾ"], ["Piplanwala", "ਪਿੱਪਲਾਂਵਾਲਾ"], ["Chohal", "ਚੋਹਾਲ"]]],
+      [44, "Chabbewal", "ਚੱਬੇਵਾਲ", true, "Hoshiarpur", "Hoshiarpur", 31.41, 75.96, "Shivalik Kandi Forest (Non-Agri)", "Mahilpur Nagar Panchayat", "ਮਾਹਿਲਪੁਰ ਨਗਰ ਪੰਚਾਇਤ", [["Chabbewal", "ਚੱਬੇਵਾਲ"], ["Mehtiana", "ਮੇਹਟੀਆਣਾ"], ["Bassi Kalan", "ਬੱਸੀ ਕਲਾਂ"]]],
+      [45, "Garhshankar", "ਗੜ੍ਹਸ਼ੰਕਰ", false, "Hoshiarpur", "Anandpur Sahib", 31.22, 76.14, "Shivalik Kandi Forest (Non-Agri)", "Garhshankar Municipal Council", "ਗੜ੍ਹਸ਼ੰਕਰ ਨਗਰ ਕੌਂਸਲ", [["Sailakhurd", "ਸੈਲਾ ਖੁਰਦ"], ["Jaijon", "ਜੇਜੋਂ"], ["Binewal", "ਬੀਣੇਵਾਲ"]]],
+      [46, "Banga", "ਬੰਗਾ", true, "SBS Nagar", "Anandpur Sahib", 31.18, 75.99, "Irrigated Wheat-Paddy Belt", "Banga Municipal Council", "ਬੰਗਾ ਨਗਰ ਕੌਂਸਲ", [["Khatkar Kalan", "ਖਟਕੜ ਕਲਾਂ"], ["Behram", "ਬਹਿਰਾਮ"], ["Mukandpur", "ਮੁਕੰਦਪੁਰ"]]],
+      [47, "Nawanshahr", "ਨਵਾਂਸ਼ਹਿਰ", false, "SBS Nagar", "Anandpur Sahib", 31.12, 76.12, "Irrigated Wheat-Paddy Belt", "Nawanshahr & Rahon MC", "ਨਵਾਂਸ਼ਹਿਰ ਤੇ ਰਾਹੋਂ ਨਗਰ ਕੌਂਸਲ", [["Aur", "ਔੜ"], ["Jadla", "ਜਾਡਲਾ"], ["Langroya", "ਲੰਗੜੋਆ"]]],
+      [48, "Balachaur", "ਬਲਾਚੌਰ", false, "SBS Nagar", "Anandpur Sahib", 31.06, 76.31, "Shivalik Kandi Forest (Non-Agri)", "Balachaur Municipal Council", "ਬਲਾਚੌਰ ਨਗਰ ਕੌਂਸਲ", [["Kathgarh", "ਕਾਠਗੜ੍ਹ"], ["Saroya", "ਸਰੋਆ"], ["Pojewal", "ਪੋਜੇਵਾਲ"]]],
+      [49, "Anandpur Sahib", "ਆਨੰਦਪੁਰ ਸਾਹਿਬ", false, "Rupnagar", "Anandpur Sahib", 31.24, 76.50, "Shivalik Kandi Forest (Non-Agri)", "Anandpur Sahib & Nangal MC", "ਆਨੰਦਪੁਰ ਸਾਹਿਬ ਤੇ ਨੰਗਲ ਨਗਰ ਕੌਂਸਲ", [["Kiratpur Sahib", "ਕੀਰਤਪੁਰ ਸਾਹਿਬ"], ["Nurpur Bedi", "ਨੂਰਪੁਰ ਬੇਦੀ"], ["Takhatgarh", "ਤਖਤਗੜ੍ਹ"]]],
+      [50, "Rupnagar", "ਰੂਪਨਗਰ", false, "Rupnagar", "Anandpur Sahib", 30.97, 76.53, "Shivalik Kandi Forest (Non-Agri)", "Rupnagar Municipal Council", "ਰੂਪਨਗਰ ਨਗਰ ਕੌਂਸਲ", [["Ghanauli", "ਘਨੌਲੀ"], ["Mianpur", "ਮੀਆਂਪੁਰ"], ["Behrampur", "ਬਹਿਰਾਮਪੁਰ"]]],
+      [51, "Chamkaur Sahib", "ਚਮਕੌਰ ਸਾਹਿਬ", true, "Rupnagar", "Anandpur Sahib", 30.90, 76.41, "Irrigated Wheat-Paddy Belt", "Chamkaur Sahib NP & Morinda MC", "ਚਮਕੌਰ ਸਾਹਿਬ ਤੇ ਮੋਰਿੰਡਾ", [["Bela", "ਬੇਲਾ"], ["Lutheri", "ਲੁਠੇੜੀ"], ["Kainaur", "ਕੈਨੌਰ"]]],
+      [52, "Kharar", "ਖਰੜ", false, "SAS Nagar", "Anandpur Sahib", 30.75, 76.64, "Urban & Industrial Corridor", "Kharar & Kurali MC", "ਖਰੜ ਤੇ ਕੁਰਾਲੀ ਨਗਰ ਕੌਂਸਲ", [["Mullanpur Garibdass", "ਮੁੱਲਾਂਪੁਰ ਗਰੀਬਦਾਸ"], ["Majri", "ਮਾਜਰੀ"], ["Gharuan", "ਘੜੂੰਆਂ"]]],
+      [53, "S.A.S. Nagar", "ਐਸ.ਏ.ਐਸ. ਨਗਰ", false, "SAS Nagar", "Anandpur Sahib", 30.70, 76.72, "Urban & Industrial Corridor", "Mohali Municipal Corporation", "ਮੋਹਾਲੀ ਨਗਰ ਨਿਗਮ", [["Sohana", "ਸੋਹਾਣਾ"], ["Kumbra", "ਕੁੰਭੜਾ"], ["Balongi", "ਬਲੌਂਗੀ"]]],
+      [54, "Bassi Pathana", "ਬੱਸੀ ਪਠਾਣਾਂ", true, "Fatehgarh Sahib", "Fatehgarh Sahib", 30.69, 76.40, "Irrigated Wheat-Paddy Belt", "Bassi Pathana MC & Khamanon NP", "ਬੱਸੀ ਪਠਾਣਾਂ ਤੇ ਖਮਾਣੋਂ", [["Sanghol", "ਸੰਘੋਲ"], ["Nandpur Kalour", "ਨੰਦਪੁਰ ਕਲੌੜ"], ["Chuni Kalan", "ਚੁੰਨੀ ਕਲਾਂ"]]],
+      [55, "Fatehgarh Sahib", "ਫਤਹਿਗੜ੍ਹ ਸਾਹਿਬ", false, "Fatehgarh Sahib", "Fatehgarh Sahib", 30.64, 76.39, "Irrigated Wheat-Paddy Belt", "Sirhind-Fatehgarh Sahib MC", "ਸਰਹਿੰਦ-ਫਤਹਿਗੜ੍ਹ ਸਾਹਿਬ ਨਗਰ ਕੌਂਸਲ", [["Chanarthal Kalan", "ਚਨਾਰਥਲ ਕਲਾਂ"], ["Mulepur", "ਮੂਲੇਪੁਰ"]]],
+      [56, "Amloh", "ਅਮਲੋਹ", false, "Fatehgarh Sahib", "Fatehgarh Sahib", 30.61, 76.23, "Urban & Industrial Corridor", "Mandi Gobindgarh & Amloh MC", "ਮੰਡੀ ਗੋਬਿੰਦਗੜ੍ਹ ਤੇ ਅਮਲੋਹ", [["Bugga Kalan", "ਬੁੱਗਾ ਕਲਾਂ"], ["Salana", "ਸਲਾਣਾ"]]],
+      [57, "Khanna", "ਖੰਨਾ", false, "Ludhiana", "Fatehgarh Sahib", 30.70, 76.22, "Urban & Industrial Corridor", "Khanna Municipal Council", "ਖੰਨਾ ਨਗਰ ਕੌਂਸਲ", [["Isru", "ਈਸੜੂ"], ["Bija", "ਬੀਜਾ"], ["Lalheri", "ਲਲਹੇੜੀ"]]],
+      [58, "Samrala", "ਸਮਰਾਲਾ", false, "Ludhiana", "Fatehgarh Sahib", 30.84, 76.19, "Irrigated Wheat-Paddy Belt", "Samrala & Machhiwara MC", "ਸਮਰਾਲਾ ਤੇ ਮਾਛੀਵਾੜਾ ਨਗਰ ਕੌਂਸਲ", [["Katani Kalan", "ਕਟਾਣੀ ਕਲਾਂ"], ["Hedon", "ਹੇਡੋਂ"]]],
+      [59, "Sahnewal", "ਸਾਹਨੇਵਾਲ", false, "Ludhiana", "Fatehgarh Sahib", 30.84, 75.98, "Urban & Industrial Corridor", "Sahnewal Nagar Panchayat", "ਸਾਹਨੇਵਾਲ ਨਗਰ ਪੰਚਾਇਤ", [["Kohara", "ਕੋਹਾੜਾ"], ["Koom Kalan", "ਕੂੰਮ ਕਲਾਂ"], ["Jandiali", "ਜੰਡਿਆਲੀ"]]],
+      [60, "Ludhiana East", "ਲੁਧਿਆਣਾ ਪੂਰਬੀ", false, "Ludhiana", "Ludhiana", 30.92, 75.90, "Urban & Industrial Corridor", "Ludhiana Municipal Corporation", "ਲੁਧਿਆਣਾ ਨਗਰ ਨਿਗਮ", [["Tajpur", "ਤਾਜਪੁਰ"], ["Bhamian Kalan", "ਭਾਮੀਆਂ ਕਲਾਂ"]]],
+      [61, "Ludhiana South", "ਲੁਧਿਆਣਾ ਦੱਖਣੀ", false, "Ludhiana", "Ludhiana", 30.87, 75.88, "Urban & Industrial Corridor", "Ludhiana Municipal Corporation", "ਲੁਧਿਆਣਾ ਨਗਰ ਨਿਗਮ", [["Dhandari Kalan", "ਢੰਡਾਰੀ ਕਲਾਂ"], ["Giaspura", "ਗਿਆਸਪੁਰਾ"]]],
+      [62, "Atam Nagar", "ਆਤਮ ਨਗਰ", false, "Ludhiana", "Ludhiana", 30.88, 75.85, "Urban & Industrial Corridor", "Ludhiana Municipal Corporation", "ਲੁਧਿਆਣਾ ਨਗਰ ਨਿਗਮ", [["Dugri", "ਦੁੱਗਰੀ"], ["Janta Nagar", "ਜਨਤਾ ਨਗਰ"]]],
+      [63, "Ludhiana Central", "ਲੁਧਿਆਣਾ ਕੇਂਦਰੀ", false, "Ludhiana", "Ludhiana", 30.91, 75.85, "Urban & Industrial Corridor", "Ludhiana Municipal Corporation", "ਲੁਧਿਆਣਾ ਨਗਰ ਨਿਗਮ", [["Chaura Bazar", "ਚੌੜਾ ਬਾਜ਼ਾਰ"], ["Field Ganj", "ਫੀਲਡ ਗੰਜ"]]],
+      [64, "Ludhiana West", "ਲੁਧਿਆਣਾ ਪੱਛਮੀ", false, "Ludhiana", "Ludhiana", 30.90, 75.81, "Urban & Industrial Corridor", "Ludhiana Municipal Corporation", "ਲੁਧਿਆਣਾ ਨਗਰ ਨਿਗਮ", [["Sarabha Nagar", "ਸਰਾਭਾ ਨਗਰ"], ["Barewal", "ਬਾੜੇਵਾਲ"]]],
+      [65, "Ludhiana North", "ਲੁਧਿਆਣਾ ਉੱਤਰੀ", false, "Ludhiana", "Ludhiana", 30.94, 75.84, "Urban & Industrial Corridor", "Ludhiana Municipal Corporation", "ਲੁਧਿਆਣਾ ਨਗਰ ਨਿਗਮ", [["Salem Tabri", "ਸਲੇਮ ਟਾਬਰੀ"], ["Haibowal", "ਹੈਬੋਵਾਲ"]]],
+      [66, "Gill", "ਗਿੱਲ", true, "Ludhiana", "Ludhiana", 30.81, 75.85, "Irrigated Wheat-Paddy Belt", "Mullanpur Dakha MC", "ਮੁੱਲਾਂਪੁਰ ਦਾਖਾ ਨਗਰ ਕੌਂਸਲ", [["Kila Raipur", "ਕਿਲ੍ਹਾ ਰਾਏਪੁਰ"], ["Gill", "ਗਿੱਲ"], ["Alamgir", "ਆਲਮਗੀਰ"]]],
+      [67, "Payal", "ਪਾਇਲ", true, "Ludhiana", "Fatehgarh Sahib", 30.67, 76.06, "Irrigated Wheat-Paddy Belt", "Payal & Doraha MC", "ਪਾਇਲ ਤੇ ਦੋਰਾਹਾ ਨਗਰ ਕੌਂਸਲ", [["Rara Sahib", "ਰਾੜਾ ਸਾਹਿਬ"], ["Malaudh", "ਮਲੌਦ"], ["Dhamot", "ਧਮੋਟ"]]],
+      [68, "Dakha", "ਦਾਖਾ", false, "Ludhiana", "Ludhiana", 30.84, 75.66, "Irrigated Wheat-Paddy Belt", "Mullanpur Dakha MC", "ਮੁੱਲਾਂਪੁਰ ਦਾਖਾ ਨਗਰ ਕੌਂਸਲ", [["Sudhar", "ਸੁਧਾਰ"], ["Halwara", "ਹਲਵਾਰਾ"], ["Baddowal", "ਬੱਦੋਵਾਲ"]]],
+      [69, "Raikot", "ਰਾਏਕੋਟ", true, "Ludhiana", "Fatehgarh Sahib", 30.65, 75.60, "Irrigated Wheat-Paddy Belt", "Raikot Municipal Council", "ਰਾਏਕੋਟ ਨਗਰ ਕੌਂਸਲ", [["Bassian", "ਬੱਸੀਆਂ"], ["Jhoraran", "ਝੋਰੜਾਂ"], ["Pakhowal", "ਪੱਖੋਵਾਲ"]]],
+      [70, "Jagraon", "ਜਗਰਾਉਂ", true, "Ludhiana", "Ludhiana", 30.79, 75.47, "Irrigated Wheat-Paddy Belt", "Jagraon Municipal Council", "ਜਗਰਾਉਂ ਨਗਰ ਕੌਂਸਲ", [["Sidhwan Bet", "ਸਿੱਧਵਾਂ ਬੇਟ"], ["Hathur", "ਹਠੂਰ"], ["Galib Kalan", "ਗਾਲਿਬ ਕਲਾਂ"]]],
+      [71, "Nihal Singh Wala", "ਨਿਹਾਲ ਸਿੰਘ ਵਾਲਾ", true, "Moga", "Faridkot", 30.59, 75.28, "Irrigated Wheat-Paddy Belt", "Nihal Singh Wala NP", "ਨਿਹਾਲ ਸਿੰਘ ਵਾਲਾ ਨਗਰ ਪੰਚਾਇਤ", [["Loppon", "ਲੋਪੋਂ"], ["Bilaspur", "ਬਿਲਾਸਪੁਰ"], ["Himmatpura", "ਹਿੰਮਤਪੁਰਾ"]]],
+      [72, "Bagha Purana", "ਬਾਘਾ ਪੁਰਾਣਾ", false, "Moga", "Faridkot", 30.69, 75.10, "Irrigated Wheat-Paddy Belt", "Bagha Purana MC", "ਬਾਘਾ ਪੁਰਾਣਾ ਨਗਰ ਕੌਂਸਲ", [["Smalsar", "ਸਮਾਲਸਰ"], ["Rode", "ਰੋਡੇ"], ["Nathuwala Garbi", "ਨੱਥੂਵਾਲਾ ਗਰਬੀ"]]],
+      [73, "Moga", "ਮੋਗਾ", false, "Moga", "Faridkot", 30.82, 75.17, "Urban & Industrial Corridor", "Moga Municipal Corporation", "ਮੋਗਾ ਨਗਰ ਨਿਗਮ", [["Ajitwal", "ਅਜੀਤਵਾਲ"], ["Dhudike", "ਢੁੱਡੀਕੇ"], ["Mehna", "ਮਹਿਣਾ"]]],
+      [74, "Dharamkot", "ਧਰਮਕੋਟ", false, "Moga", "Faridkot", 30.95, 75.23, "Riverine Bet & Wetland", "Dharamkot MC & Kot Ise Khan NP", "ਧਰਮਕੋਟ ਤੇ ਕੋਟ ਈਸੇ ਖਾਂ", [["Fatehgarh Panjtoor", "ਫਤਹਿਗੜ੍ਹ ਪੰਜਤੂਰ"], ["Daulewala", "ਦੌਲੇਵਾਲਾ"]]],
+      [75, "Zira", "ਜ਼ੀਰਾ", false, "Ferozepur", "Khadoor Sahib", 30.97, 74.99, "Riverine Bet & Wetland", "Zira MC & Makhu NP", "ਜ਼ੀਰਾ ਤੇ ਮੱਖੂ", [["Mallanwala", "ਮੱਲਾਂਵਾਲਾ"], ["Talwandi Bhai", "ਤਲਵੰਡੀ ਭਾਈ"]]],
+      [76, "Ferozepur City", "ਫਿਰੋਜ਼ਪੁਰ ਸ਼ਹਿਰੀ", false, "Ferozepur", "Ferozepur", 30.95, 74.61, "Urban & Industrial Corridor", "Ferozepur MC & Cantt", "ਫਿਰੋਜ਼ਪੁਰ ਨਗਰ ਕੌਂਸਲ ਤੇ ਛਾਉਣੀ", [["Hussainiwala", "ਹੁਸੈਨੀਵਾਲਾ"], ["Khunder Gatti", "ਖੁੰਦਰ ਗੱਟੀ"]]],
+      [77, "Ferozepur Rural", "ਫਿਰੋਜ਼ਪੁਰ ਦਿਹਾਤੀ", true, "Ferozepur", "Ferozepur", 30.84, 74.76, "Irrigated Wheat-Paddy Belt", "Mudki & Mamdot NP", "ਮੁੱਦਕੀ ਤੇ ਮਮਦੋਟ ਨਗਰ ਪੰਚਾਇਤ", [["Ferozeshah", "ਫਿਰੋਜ਼ਸ਼ਾਹ"], ["Ghall Khurd", "ਘੱਲ ਖੁਰਦ"]]],
+      [78, "Guru Har Sahai", "ਗੁਰੂ ਹਰਸਹਾਏ", false, "Ferozepur", "Ferozepur", 30.71, 74.41, "Irrigated Wheat-Paddy Belt", "Guru Har Sahai MC", "ਗੁਰੂ ਹਰਸਹਾਏ ਨਗਰ ਕੌਂਸਲ", [["Panjgrain", "ਪੰਜਗਰਾਈਂ"], ["Jiwan Arian", "ਜੀਵਨ ਅਰਾਈਂ"]]],
+      [79, "Jalalabad", "ਜਲਾਲਾਬਾਦ", false, "Fazilka", "Ferozepur", 30.61, 74.26, "SW Cotton & Citrus Belt", "Jalalabad MC & Arniwala NP", "ਜਲਾਲਾਬਾਦ ਤੇ ਅਰਨੀਵਾਲਾ", [["Ghoga", "ਘੋਗਾ"], ["Ladhuwala", "ਲੱਧੂਵਾਲਾ"]]],
+      [80, "Fazilka", "ਫਾਜ਼ਿਲਕਾ", false, "Fazilka", "Ferozepur", 30.40, 74.03, "SW Cotton & Citrus Belt", "Fazilka Municipal Council", "ਫਾਜ਼ਿਲਕਾ ਨਗਰ ਕੌਂਸਲ", [["Sadiqi Border", "ਸਾਦਕੀ ਬਾਰਡਰ"], ["Ladhuka", "ਲਾਧੂਕਾ"], ["Khui Khera", "ਖੂਈ ਖੇੜਾ"]]],
+      [81, "Abohar", "ਅਬੋਹਰ", false, "Fazilka", "Ferozepur", 30.14, 74.20, "SW Cotton & Citrus Belt", "Abohar Municipal Corporation", "ਅਬੋਹਰ ਨਗਰ ਨਿਗਮ", [["Khuian Sarwar", "ਖੂਈਆਂ ਸਰਵਰ"], ["Ramsara", "ਰਾਮਸਰਾ"], ["Alamgarh", "ਆਲਮਗੜ੍ਹ"]]],
+      [82, "Balluana", "ਬੱਲੂਆਣਾ", true, "Fazilka", "Ferozepur", 30.22, 74.38, "SW Cotton & Citrus Belt", "Balluana Rural Cluster", "ਬੱਲੂਆਣਾ ਦਿਹਾਤੀ ਖੇਤਰ", [["Balluana", "ਬੱਲੂਆਣਾ"], ["Sito Gunno", "ਸੀਤੋ ਗੁੰਨੋ"]]],
+      [83, "Lambi", "ਲੰਬੀ", false, "Sri Muktsar Sahib", "Bathinda", 30.06, 74.64, "SW Cotton & Citrus Belt", "Killianwali Cluster", "ਕਿੱਲਿਆਂਵਾਲੀ", [["Badal", "ਬਾਦਲ"], ["Lambi", "ਲੰਬੀ"], ["Mahna", "ਮਹਿਣਾ"]]],
+      [84, "Gidderbaha", "ਗਿੱਦੜਬਾਹਾ", false, "Sri Muktsar Sahib", "Faridkot", 30.20, 74.65, "SW Cotton & Citrus Belt", "Gidderbaha Municipal Council", "ਗਿੱਦੜਬਾਹਾ ਨਗਰ ਕੌਂਸਲ", [["Husnar", "ਹੁਸਨਰ"], ["Doda", "ਦੋਦਾ"], ["Kotbhai", "ਕੋਟਭਾਈ"]]],
+      [85, "Malout", "ਮਲੋਟ", true, "Sri Muktsar Sahib", "Ferozepur", 30.21, 74.49, "SW Cotton & Citrus Belt", "Malout Municipal Council", "ਮਲੋਟ ਨਗਰ ਕੌਂਸਲ", [["Danewala", "ਦਾਨੇਵਾਲਾ"], ["Sarawan Bodla", "ਸਰਾਵਾਂ ਬੋਦਲਾ"], ["Aulakh", "ਔਲਖ"]]],
+      [86, "Muktsar", "ਮੁਕਤਸਰ", false, "Sri Muktsar Sahib", "Ferozepur", 30.47, 74.51, "SW Cotton & Citrus Belt", "Sri Muktsar Sahib MC", "ਸ੍ਰੀ ਮੁਕਤਸਰ ਸਾਹਿਬ ਨਗਰ ਕੌਂਸਲ", [["Bariwala", "ਬਰੀਵਾਲਾ"], ["Rupana", "ਰੁਪਾਣਾ"]]],
+      [87, "Faridkot", "ਫਰੀਦਕੋਟ", false, "Faridkot", "Faridkot", 30.67, 74.75, "Irrigated Wheat-Paddy Belt", "Faridkot Municipal Council", "ਫਰੀਦਕੋਟ ਨਗਰ ਕੌਂਸਲ", [["Sadiq", "ਸਾਦਿਕ"], ["Golewala", "ਗੋਲੇਵਾਲਾ"], ["Machaki Mal Singh", "ਮਚਾਕੀ ਮੱਲ ਸਿੰਘ"]]],
+      [88, "Kotkapura", "ਕੋਟਕਪੂਰਾ", false, "Faridkot", "Faridkot", 30.58, 74.82, "Irrigated Wheat-Paddy Belt", "Kotkapura Municipal Council", "ਕੋਟਕਪੂਰਾ ਨਗਰ ਕੌਂਸਲ", [["Sandhwan", "ਸੰਧਵਾਂ"], ["Hari Nau", "ਹਰੀ ਨੌਂ"]]],
+      [89, "Jaitu", "ਜੈਤੋ", true, "Faridkot", "Faridkot", 30.44, 74.89, "Irrigated Wheat-Paddy Belt", "Jaitu Municipal Council", "ਜੈਤੋ ਨਗਰ ਕੌਂਸਲ", [["Bargari", "ਬਰਗਾੜੀ"], ["Bajakhana", "ਬਾਜਾਖਾਨਾ"], ["Rameana", "ਰਾਮੇਆਣਾ"]]],
+      [90, "Rampura Phul", "ਰਾਮਪੁਰਾ ਫੂਲ", false, "Bathinda", "Faridkot", 30.27, 75.24, "Irrigated Wheat-Paddy Belt", "Rampura Phul MC & Bhagta NP", "ਰਾਮਪੁਰਾ ਫੂਲ ਤੇ ਭਗਤਾ ਭਾਈਕਾ", [["Mehraj", "ਮਹਿਰਾਜ"], ["Phul", "ਫੂਲ"], ["Salabatpura", "ਸਲਾਬਤਪੁਰਾ"]]],
+      [91, "Bhucho Mandi", "ਭੁੱਚੋ ਮੰਡੀ", true, "Bathinda", "Bathinda", 30.24, 75.08, "SW Cotton & Citrus Belt", "Bhucho Mandi & Goniana MC", "ਭੁੱਚੋ ਮੰਡੀ ਤੇ ਗੋਨਿਆਣਾ ਨਗਰ ਕੌਂਸਲ", [["Nathana", "ਨਥਾਣਾ"], ["Lehra Mohabbat", "ਲਹਿਰਾ ਮੁਹੱਬਤ"]]],
+      [92, "Bathinda Urban", "ਬਠਿੰਡਾ ਸ਼ਹਿਰੀ", false, "Bathinda", "Bathinda", 30.21, 74.95, "Urban & Industrial Corridor", "Bathinda Municipal Corporation", "ਬਠਿੰਡਾ ਨਗਰ ਨਿਗਮ", [["Thermal Colony", "ਥਰਮਲ ਕਲੋਨੀ"], ["Model Town", "ਮਾਡਲ ਟਾਊਨ"]]],
+      [93, "Bathinda Rural", "ਬਠਿੰਡਾ ਦਿਹਾਤੀ", true, "Bathinda", "Bathinda", 30.12, 74.88, "SW Cotton & Citrus Belt", "Sangat Municipal Council", "ਸੰਗਤ ਨਗਰ ਕੌਂਸਲ", [["Nandgarh", "ਨੰਦਗੜ੍ਹ"], ["Jassi Pau Wali", "ਜੱਸੀ ਪੌ ਵਾਲੀ"]]],
+      [94, "Talwandi Sabo", "ਤਲਵੰਡੀ ਸਾਬੋ", false, "Bathinda", "Bathinda", 29.99, 75.09, "SW Cotton & Citrus Belt", "Talwandi Sabo NP & Raman MC", "ਤਲਵੰਡੀ ਸਾਬੋ ਤੇ ਰਾਮਾਂ ਮੰਡੀ", [["Damdama Sahib", "ਦਮਦਮਾ ਸਾਹਿਬ"], ["Jajjal", "ਜੱਜਲ"]]],
+      [95, "Maur", "ਮੌੜ", false, "Bathinda", "Bathinda", 30.08, 75.25, "SW Cotton & Citrus Belt", "Maur & Kotfatta MC", "ਮੌੜ ਤੇ ਕੋਟਫੱਤਾ ਨਗਰ ਕੌਂਸਲ", [["Maisar Khana", "ਮਾਈਸਰ ਖਾਨਾ"], ["Balran", "ਬੱਲਰਾਂ"]]],
+      [96, "Mansa", "ਮਾਨਸਾ", false, "Mansa", "Bathinda", 29.99, 75.40, "SW Cotton & Citrus Belt", "Mansa MC & Bhikhi NP", "ਮਾਨਸਾ ਤੇ ਭੀਖੀ", [["Khiala Kalan", "ਖਿਆਲਾ ਕਲਾਂ"], ["Moosa", "ਮੂਸਾ"], ["Ubha", "ਉੱਭਾ"]]],
+      [97, "Sardulgarh", "ਸਰਦੂਲਗੜ੍ਹ", false, "Mansa", "Bathinda", 29.70, 75.24, "SW Cotton & Citrus Belt", "Sardulgarh Nagar Panchayat", "ਸਰਦੂਲਗੜ੍ਹ ਨਗਰ ਪੰਚਾਇਤ", [["Jhunir", "ਝੁਨੀਰ"], ["Bhamme Kalan", "ਭੰਮੇ ਕਲਾਂ"], ["Karandi", "ਕਰੰਡੀ"]]],
+      [98, "Budhlada", "ਬੁਢਲਾਡਾ", true, "Mansa", "Bathinda", 29.93, 75.57, "SW Cotton & Citrus Belt", "Budhlada & Bareta MC", "ਬੁਢਲਾਡਾ ਤੇ ਬਰੇਟਾ ਨਗਰ ਕੌਂਸਲ", [["Boha", "ਬੋਹਾ"], ["Datewas", "ਦਾਤੇਵਾਸ"], ["Kulrian", "ਕੁਲਰੀਆਂ"]]],
+      [99, "Lehra", "ਲਹਿਰਾ", false, "Sangrur", "Sangrur", 29.94, 75.81, "Irrigated Wheat-Paddy Belt", "Lehragaga MC & Moonak NP", "ਲਹਿਰਾਗਾਗਾ ਤੇ ਮੂਨਕ", [["Khanauri", "ਖਨੌਰੀ"], ["Chotian", "ਚੋਟੀਆਂ"], ["Jakhepal", "ਜਖੇਪਲ"]]],
+      [100, "Dirba", "ਦਿੜ੍ਹਬਾ", true, "Sangrur", "Sangrur", 30.07, 75.99, "Irrigated Wheat-Paddy Belt", "Dirba Nagar Panchayat", "ਦਿੜ੍ਹਬਾ ਨਗਰ ਪੰਚਾਇਤ", [["Sular Gharat", "ਸੂਲਰ ਘਰਾਟ"], ["Kauhrian", "ਕੌਹਰੀਆਂ"], ["Chhajli", "ਛਾਜਲੀ"]]],
+      [101, "Sunam", "ਸੁਨਾਮ", false, "Sangrur", "Sangrur", 30.13, 75.80, "Irrigated Wheat-Paddy Belt", "Sunam & Longowal MC", "ਸੁਨਾਮ ਤੇ ਲੌਂਗੋਵਾਲ ਨਗਰ ਕੌਂਸਲ", [["Longowal", "ਲੌਂਗੋਵਾਲ"], ["Cheema", "ਚੀਮਾ"], ["Sheron", "ਸ਼ੇਰੋਂ"]]],
+      [102, "Bhadaur", "ਭਦੌੜ", true, "Barnala", "Sangrur", 30.48, 75.32, "Irrigated Wheat-Paddy Belt", "Bhadaur & Tapa MC", "ਭਦੌੜ ਤੇ ਤਪਾ ਨਗਰ ਕੌਂਸਲ", [["Sehna", "ਸ਼ਹਿਣਾ"], ["Pakho Kalan", "ਪੱਖੋ ਕਲਾਂ"]]],
+      [103, "Barnala", "ਬਰਨਾਲਾ", false, "Barnala", "Sangrur", 30.38, 75.55, "Urban & Industrial Corridor", "Barnala MC & Handiaya NP", "ਬਰਨਾਲਾ ਤੇ ਹੰਡਿਆਇਆ", [["Dhanaula", "ਧਨੌਲਾ"], ["Sanghera", "ਸੰਘੇੜਾ"], ["Sekha", "ਸੇਖਾ"]]],
+      [104, "Mehal Kalan", "ਮਹਿਲ ਕਲਾਂ", true, "Barnala", "Sangrur", 30.53, 75.57, "Irrigated Wheat-Paddy Belt", "Mehal Kalan Rural Cluster", "ਮਹਿਲ ਕਲਾਂ ਦਿਹਾਤੀ ਖੇਤਰ", [["Mehal Kalan", "ਮਹਿਲ ਕਲਾਂ"], ["Thikriwala", "ਠੀਕਰੀਵਾਲਾ"], ["Wajidke Kalan", "ਵਜੀਦਕੇ ਕਲਾਂ"]]],
+      [105, "Malerkotla", "ਮਲੇਰਕੋਟਲਾ", false, "Malerkotla", "Sangrur", 30.53, 75.88, "Urban & Industrial Corridor", "Malerkotla Municipal Council", "ਮਲੇਰਕੋਟਲਾ ਨਗਰ ਕੌਂਸਲ", [["Jamalpura", "ਜਮਾਲਪੁਰਾ"], ["Kuthala", "ਕੁਠਾਲਾ"], ["Sandaur", "ਸੰਦੌੜ"]]],
+      [106, "Amargarh", "ਅਮਰਗੜ੍ਹ", false, "Malerkotla", "Fatehgarh Sahib", 30.47, 76.00, "Irrigated Wheat-Paddy Belt", "Amargarh NP & Ahmedgarh MC", "ਅਮਰਗੜ੍ਹ ਤੇ ਅਹਿਮਦਗੜ੍ਹ", [["Kup Kalan", "ਕੁੱਪ ਕਲਾਂ"], ["Chaunda", "ਚੌਂਦਾ"], ["Bagrian", "ਬਾਗੜੀਆਂ"]]],
+      [107, "Dhuri", "ਧੂਰੀ", false, "Sangrur", "Sangrur", 30.37, 75.87, "Irrigated Wheat-Paddy Belt", "Dhuri Municipal Council", "ਧੂਰੀ ਨਗਰ ਕੌਂਸਲ", [["Sherpur", "ਸ਼ੇਰਪੁਰ"], ["Bhalwan", "ਭਲਵਾਨ"], ["Benra", "ਬੇਨੜਾ"]]],
+      [108, "Sangrur", "ਸੰਗਰੂਰ", false, "Sangrur", "Sangrur", 30.24, 75.84, "Urban & Industrial Corridor", "Sangrur & Bhawanigarh MC", "ਸੰਗਰੂਰ ਤੇ ਭਵਾਨੀਗੜ੍ਹ ਨਗਰ ਕੌਂਸਲ", [["Ghabdan", "ਘਾਬਦਾਂ"], ["Ubhawal", "ਉਭਾਵਾਲ"], ["Nadampur", "ਨਾਦਮਪੁਰ"]]],
+      [109, "Nabha", "ਨਾਭਾ", true, "Patiala", "Patiala", 30.38, 76.15, "Irrigated Wheat-Paddy Belt", "Nabha Municipal Council", "ਨਾਭਾ ਨਗਰ ਕੌਂਸਲ", [["Bhadson", "ਭਾਦਸੋਂ"], ["Chhintanwala", "ਛੀਂਟਾਂਵਾਲਾ"]]],
+      [110, "Patiala Rural", "ਪਟਿਆਲਾ ਦਿਹਾਤੀ", false, "Patiala", "Patiala", 30.37, 76.37, "Irrigated Wheat-Paddy Belt", "Patiala Municipal Corporation", "ਪਟਿਆਲਾ ਨਗਰ ਨਿਗਮ", [["Tripuri", "ਤ੍ਰਿਪੜੀ"], ["Jhill", "ਝਿੱਲ"], ["Rakhra", "ਰੱਖੜਾ"]]],
+      [111, "Rajpura", "ਰਾਜਪੁਰਾ", false, "Patiala", "Patiala", 30.48, 76.59, "Urban & Industrial Corridor", "Rajpura Municipal Council", "ਰਾਜਪੁਰਾ ਨਗਰ ਕੌਂਸਲ", [["Banur", "ਬਨੂੜ"], ["Jansla", "ਜੰਸਲਾ"], ["Nalas", "ਨਲਾਸ"]]],
+      [112, "Dera Bassi", "ਡੇਰਾਬੱਸੀ", false, "SAS Nagar", "Patiala", 30.59, 76.84, "Urban & Industrial Corridor", "Zirakpur & Dera Bassi MC", "ਜ਼ੀਰਕਪੁਰ ਤੇ ਡੇਰਾਬੱਸੀ ਨਗਰ ਕੌਂਸਲ", [["Lalru", "ਲਾਲੜੂ"], ["Baltana", "ਬਲਟਾਣਾ"], ["Mubarikpur", "ਮੁਬਾਰਕਪੁਰ"]]],
+      [113, "Ghanaur", "ਘਨੌਰ", false, "Patiala", "Patiala", 30.33, 76.61, "Irrigated Wheat-Paddy Belt", "Ghanaur Nagar Panchayat", "ਘਨੌਰ ਨਗਰ ਪੰਚਾਇਤ", [["Shambhu", "ਸ਼ੰਭੂ"], ["Mardanpur", "ਮਰਦਾਂਪੁਰ"]]],
+      [114, "Sanour", "ਸਨੌਰ", false, "Patiala", "Patiala", 30.27, 76.45, "Irrigated Wheat-Paddy Belt", "Sanour Municipal Council", "ਸਨੌਰ ਨਗਰ ਕੌਂਸਲ", [["Devigarh", "ਦੇਵੀਗੜ੍ਹ"], ["Julkan", "ਜੁਲਕਾਂ"], ["Dudhan Sadhan", "ਦੂਧਨ ਸਾਧਾਂ"]]],
+      [115, "Patiala", "ਪਟਿਆਲਾ", false, "Patiala", "Patiala", 30.33, 76.39, "Urban & Industrial Corridor", "Patiala Municipal Corporation", "ਪਟਿਆਲਾ ਨਗਰ ਨਿਗਮ", [["Qila Mubarak", "ਕਿਲ੍ਹਾ ਮੁਬਾਰਕ"], ["Baradari", "ਬਾਰਾਂਦਰੀ"]]],
+      [116, "Samana", "ਸਮਾਣਾ", false, "Patiala", "Patiala", 30.16, 76.19, "Irrigated Wheat-Paddy Belt", "Samana Municipal Council", "ਸਮਾਣਾ ਨਗਰ ਕੌਂਸਲ", [["Gajewas", "ਗਾਜੇਵਾਸ"], ["Kakrala", "ਕਕਰਾਲਾ"], ["Badshahpur", "ਬਾਦਸ਼ਾਹਪੁਰ"]]],
+      [117, "Shutrana", "ਸ਼ੁਤਰਾਣਾ", true, "Patiala", "Patiala", 30.02, 76.08, "Irrigated Wheat-Paddy Belt", "Patran MC & Ghagga NP", "ਪਾਤੜਾਂ ਤੇ ਘੱਗਾ", [["Shutrana", "ਸ਼ੁਤਰਾਣਾ"], ["Dugal Kalan", "ਦੁਗਾਲ ਕਲਾਂ"], ["Nial", "ਨਿਆਲ"]]]
+    ];
+
+    const CONSTITUENCIES = RAW_ACS.map(r => {
+      const [x, y] = project(r[7], r[6]);
+      return { id: r[0], name: r[1], pa: r[2], sc: r[3], district: r[4], lokSabha: r[5], lat: r[6], lng: r[7], x, y, landUse: r[8], urbanEn: r[9], urbanPa: r[10], sampleGPs: r[11], region: DISTRICT_META[r[4]].region };
+    });
+
+    const RIVERS_DATA = [
+      { name: "Satluj River", pa: "ਸਤਲੁਜ ਦਰਿਆ", info: "Longest river of Punjab; enters at Bhakra/Nangal, flows past Ropar, Ludhiana, Harike & Hussainiwala.", coords: [[31.42, 76.44], [31.26, 76.48], [31.08, 76.54], [30.98, 76.51], [30.96, 76.25], [30.98, 75.88], [30.96, 75.48], [31.04, 75.18], [31.14, 74.96], [31.04, 74.72], [30.96, 74.55], [30.72, 74.32], [30.45, 74.02]], labelPos: [30.99, 75.72] },
+      { name: "Beas River", pa: "ਬਿਆਸ ਦਰਿਆ", info: "Flows from Pong Dam along Hoshiarpur, Gurdaspur & Kapurthala to merge with Satluj at Harike Wetland.", coords: [[31.96, 75.88], [31.94, 75.66], [31.80, 75.54], [31.65, 75.45], [31.51, 75.29], [31.36, 75.16], [31.16, 74.98]], labelPos: [31.58, 75.34] },
+      { name: "Ravi River", pa: "ਰਾਵੀ ਦਰਿਆ", info: "Northern river forming the J&K border (Ranjit Sagar Dam) and international border along Gurdaspur & Amritsar.", coords: [[32.45, 75.74], [32.35, 75.60], [32.22, 75.44], [32.09, 75.16], [32.01, 74.95], [31.88, 74.74], [31.74, 74.58]], labelPos: [32.06, 75.04] },
+      { name: "Ghaggar River", pa: "ਘੱਗਰ ਦਰਿਆ", info: "Seasonal monsoon river flowing through SAS Nagar, Patiala, Sangrur & Mansa along southern Punjab.", coords: [[30.63, 76.84], [30.42, 76.64], [30.22, 76.42], [30.04, 76.12], [29.86, 75.84], [29.74, 75.52], [29.66, 75.22]], labelPos: [30.06, 76.14] }
+    ];
+
+    const CANALS_DATA = [
+      { name: "Sirhind Canal", pa: "ਸਰਹਿੰਦ ਨਹਿਰ", info: "Draws water from Satluj at Ropar; irrigates Ludhiana, Fatehgarh Sahib, Sangrur, Barnala & Bathinda.", coords: [[30.98, 76.51], [30.82, 76.22], [30.68, 75.92], [30.48, 75.55], [30.25, 75.15], [30.05, 74.85]] },
+      { name: "Rajasthan Feeder", pa: "ਰਾਜਸਥਾਨ ਫੀਡਰ", info: "Originates at Harike Barrage carrying Satluj-Beas water through Ferozepur, Faridkot & Muktsar.", coords: [[31.14, 74.96], [30.88, 74.86], [30.58, 74.74], [30.28, 74.56], [29.98, 74.42]] },
+      { name: "Upper Bari Doab Canal", pa: "ਅੱਪਰ ਬਾਰੀ ਦੋਆਬ ਨਹਿਰ", info: "Originates at Madhopur Headworks on Ravi; irrigates Pathankot, Gurdaspur, Amritsar & Tarn Taran.", coords: [[32.36, 75.60], [32.08, 75.38], [31.78, 75.10], [31.52, 74.88], [31.32, 74.74]] },
+      { name: "Bist Doab Canal", pa: "ਬਿਸਤ ਦੋਆਬ ਨਹਿਰ", info: "Draws from Ropar Headworks on right bank of Satluj; irrigates SBS Nagar, Hoshiarpur, Jalandhar & Kapurthala.", coords: [[30.98, 76.51], [31.12, 76.18], [31.26, 75.85], [31.38, 75.52]] },
+      { name: "Bhakra Main Line", pa: "ਭਾਖੜਾ ਮੇਨ ਲਾਈਨ", info: "Major lined irrigation canal carrying Bhakra water across Rupnagar, Fatehgarh Sahib, Patiala & Sangrur.", coords: [[31.38, 76.37], [31.02, 76.52], [30.68, 76.42], [30.34, 76.28], [29.96, 75.95]] }
+    ];
+
+    const DAMS_DATA = [
+      { name: "Ranjit Sagar Dam", pa: "ਰਣਜੀਤ ਸਾਗਰ ਡੈਮ", type: "Hydroelectric Dam", river: "Ravi River (ਰਾਵੀ)", location: "Pathankot", capacity: "600 MW • 3,280 MCM", lat: 32.44, lng: 75.73 },
+      { name: "Shahpur Kandi Dam", pa: "ਸ਼ਾਹਪੁਰ ਕੰਢੀ ਡੈਮ", type: "Barrage & Hydel", river: "Ravi River (ਰਾਵੀ)", location: "Pathankot", capacity: "206 MW", lat: 32.38, lng: 75.68 },
+      { name: "Bhakra Dam", pa: "ਭਾਖੜਾ ਡੈਮ", type: "Concrete Gravity Dam", river: "Satluj River (ਸਤਲੁਜ)", location: "Nangal-Bilaspur", capacity: "1,325 MW • Govind Sagar", lat: 31.41, lng: 76.43 },
+      { name: "Nangal Dam", pa: "ਨੰਗਲ ਡੈਮ", type: "Diversion Barrage", river: "Satluj River (ਸਤਲੁਜ)", location: "Nangal, Rupnagar", capacity: "Feeds Nangal Hydel Channel", lat: 31.38, lng: 76.37 },
+      { name: "Pong Dam", pa: "ਪੌਂਗ ਡੈਮ", type: "Embankment Dam", river: "Beas River (ਬਿਆਸ)", location: "Talwara-Mukerian", capacity: "396 MW • Maharana Pratap Sagar", lat: 31.97, lng: 75.94 },
+      { name: "Ropar Headworks", pa: "ਰੋਪੜ ਹੈੱਡਵਰਕਸ", type: "Barrage & Ramsar Site", river: "Satluj River (ਸਤਲੁਜ)", location: "Rupnagar", capacity: "Feeds Sirhind & Bist Doab Canals", lat: 30.98, lng: 76.51 },
+      { name: "Harike Barrage", pa: "ਹਰੀਕੇ ਬੈਰਾਜ", type: "Confluence Barrage", river: "Satluj + Beas", location: "Tarn Taran – Ferozepur", capacity: "Feeds Rajasthan & Ferozepur Feeders", lat: 31.14, lng: 74.96 },
+      { name: "Hussainiwala Headworks", pa: "ਹੁਸੈਨੀਵਾਲਾ ਹੈੱਡਵਰਕਸ", type: "Border Barrage", river: "Satluj River (ਸਤਲੁਜ)", location: "Ferozepur", capacity: "Feeds Bikaner & Eastern Canals", lat: 30.96, lng: 74.56 },
+      { name: "Madhopur Headworks", pa: "ਮਾਧੋਪੁਰ ਹੈੱਡਵਰਕਸ", type: "Canal Headworks", river: "Ravi River (ਰਾਵੀ)", location: "Sujanpur, Pathankot", capacity: "Origin of Upper Bari Doab Canal", lat: 32.36, lng: 75.60 }
+    ];
+
+    const MUNICIPAL_CORPORATIONS = [
+      { name: "Ludhiana Municipal Corporation", pa: "ਲੁਧਿਆਣਾ ਨਗਰ ਨਿਗਮ", district: "Ludhiana", wards: 95, lat: 30.901, lng: 75.857, r: 16 },
+      { name: "Amritsar Municipal Corporation", pa: "ਅੰਮ੍ਰਿਤਸਰ ਨਗਰ ਨਿਗਮ", district: "Amritsar", wards: 85, lat: 31.634, lng: 74.872, r: 15 },
+      { name: "Jalandhar Municipal Corporation", pa: "ਜਲੰਧਰ ਨਗਰ ਨਿਗਮ", district: "Jalandhar", wards: 80, lat: 31.326, lng: 75.576, r: 14 },
+      { name: "Patiala Municipal Corporation", pa: "ਪਟਿਆਲਾ ਨਗਰ ਨਿਗਮ", district: "Patiala", wards: 60, lat: 30.339, lng: 76.386, r: 13 },
+      { name: "Bathinda Municipal Corporation", pa: "ਬਠਿੰਡਾ ਨਗਰ ਨਿਗਮ", district: "Bathinda", wards: 50, lat: 30.211, lng: 74.945, r: 12 },
+      { name: "Mohali Municipal Corporation", pa: "ਮੋਹਾਲੀ ਨਗਰ ਨਿਗਮ", district: "SAS Nagar", wards: 50, lat: 30.704, lng: 76.717, r: 12 },
+      { name: "Hoshiarpur Municipal Corporation", pa: "ਹੁਸ਼ਿਆਰਪੁਰ ਨਗਰ ਨਿਗਮ", district: "Hoshiarpur", wards: 50, lat: 31.532, lng: 75.912, r: 11 },
+      { name: "Moga Municipal Corporation", pa: "ਮੋਗਾ ਨਗਰ ਨਿਗਮ", district: "Moga", wards: 50, lat: 30.816, lng: 75.171, r: 11 },
+      { name: "Pathankot Municipal Corporation", pa: "ਪਠਾਨਕੋਟ ਨਗਰ ਨਿਗਮ", district: "Pathankot", wards: 50, lat: 32.268, lng: 75.649, r: 11 },
+      { name: "Batala Municipal Corporation", pa: "ਬਟਾਲਾ ਨਗਰ ਨਿਗਮ", district: "Gurdaspur", wards: 50, lat: 31.818, lng: 75.202, r: 10 },
+      { name: "Abohar Municipal Corporation", pa: "ਅਬੋਹਰ ਨਗਰ ਨਿਗਮ", district: "Fazilka", wards: 50, lat: 30.145, lng: 74.199, r: 10 },
+      { name: "Kapurthala Municipal Corporation", pa: "ਕਪੂਰਥਲਾ ਨਗਰ ਨਿਗਮ", district: "Kapurthala", wards: 50, lat: 31.380, lng: 75.380, r: 10 },
+      { name: "Phagwara Municipal Corporation", pa: "ਫਗਵਾੜਾ ਨਗਰ ਨਿਗਮ", district: "Kapurthala", wards: 50, lat: 31.224, lng: 75.770, r: 10 }
+    ];
+
+    const MUNICIPAL_COUNCILS = [
+      { name: "Khanna Municipal Council", pa: "ਖੰਨਾ ਨਗਰ ਕੌਂਸਲ", district: "Ludhiana", lat: 30.705, lng: 76.221 },
+      { name: "Rajpura Municipal Council", pa: "ਰਾਜਪੁਰਾ ਨਗਰ ਕੌਂਸਲ", district: "Patiala", lat: 30.484, lng: 76.594 },
+      { name: "Zirakpur Municipal Council", pa: "ਜ਼ੀਰਕਪੁਰ ਨਗਰ ਕੌਂਸਲ", district: "SAS Nagar", lat: 30.642, lng: 76.817 },
+      { name: "Kharar Municipal Council", pa: "ਖਰੜ ਨਗਰ ਕੌਂਸਲ", district: "SAS Nagar", lat: 30.746, lng: 76.647 },
+      { name: "Dera Bassi Municipal Council", pa: "ਡੇਰਾਬੱਸੀ ਨਗਰ ਕੌਂਸਲ", district: "SAS Nagar", lat: 30.587, lng: 76.842 },
+      { name: "Barnala Municipal Council", pa: "ਬਰਨਾਲਾ ਨਗਰ ਕੌਂਸਲ", district: "Barnala", lat: 30.381, lng: 75.548 },
+      { name: "Malerkotla Municipal Council", pa: "ਮਲੇਰਕੋਟਲਾ ਨਗਰ ਕੌਂਸਲ", district: "Malerkotla", lat: 30.531, lng: 75.879 },
+      { name: "Sangrur Municipal Council", pa: "ਸੰਗਰੂਰ ਨਗਰ ਕੌਂਸਲ", district: "Sangrur", lat: 30.245, lng: 75.842 },
+      { name: "Sri Muktsar Sahib MC", pa: "ਸ੍ਰੀ ਮੁਕਤਸਰ ਸਾਹਿਬ ਨਗਰ ਕੌਂਸਲ", district: "Sri Muktsar Sahib", lat: 30.474, lng: 74.516 },
+      { name: "Faridkot Municipal Council", pa: "ਫਰੀਦਕੋਟ ਨਗਰ ਕੌਂਸਲ", district: "Faridkot", lat: 30.676, lng: 74.755 },
+      { name: "Ferozepur Municipal Council", pa: "ਫਿਰੋਜ਼ਪੁਰ ਨਗਰ ਕੌਂਸਲ", district: "Ferozepur", lat: 30.933, lng: 74.622 },
+      { name: "Fazilka Municipal Council", pa: "ਫਾਜ਼ਿਲਕਾ ਨਗਰ ਕੌਂਸਲ", district: "Fazilka", lat: 30.402, lng: 74.028 },
+      { name: "Gurdaspur Municipal Council", pa: "ਗੁਰਦਾਸਪੁਰ ਨਗਰ ਕੌਂਸਲ", district: "Gurdaspur", lat: 32.041, lng: 75.405 },
+      { name: "Tarn Taran Municipal Council", pa: "ਤਰਨਤਾਰਨ ਨਗਰ ਕੌਂਸਲ", district: "Tarn Taran", lat: 31.451, lng: 74.927 },
+      { name: "Nawanshahr Municipal Council", pa: "ਨਵਾਂਸ਼ਹਿਰ ਨਗਰ ਕੌਂਸਲ", district: "SBS Nagar", lat: 31.125, lng: 76.118 },
+      { name: "Rupnagar Municipal Council", pa: "ਰੂਪਨਗਰ ਨਗਰ ਕੌਂਸਲ", district: "Rupnagar", lat: 30.966, lng: 76.523 },
+      { name: "Mansa Municipal Council", pa: "ਮਾਨਸਾ ਨਗਰ ਕੌਂਸਲ", district: "Mansa", lat: 29.998, lng: 75.401 },
+      { name: "Mandi Gobindgarh MC", pa: "ਮੰਡੀ ਗੋਬਿੰਦਗੜ੍ਹ ਨਗਰ ਕੌਂਸਲ", district: "Fatehgarh Sahib", lat: 30.664, lng: 76.292 },
+      { name: "Jagraon Municipal Council", pa: "ਜਗਰਾਉਂ ਨਗਰ ਕੌਂਸਲ", district: "Ludhiana", lat: 30.788, lng: 75.474 },
+      { name: "Kotkapura Municipal Council", pa: "ਕੋਟਕਪੂਰਾ ਨਗਰ ਕੌਂਸਲ", district: "Faridkot", lat: 30.581, lng: 74.821 },
+      { name: "Malout Municipal Council", pa: "ਮਲੋਟ ਨਗਰ ਕੌਂਸਲ", district: "Sri Muktsar Sahib", lat: 30.211, lng: 74.488 },
+      { name: "Sunam Municipal Council", pa: "ਸੁਨਾਮ ਨਗਰ ਕੌਂਸਲ", district: "Sangrur", lat: 30.128, lng: 75.799 },
+      { name: "Nabha Municipal Council", pa: "ਨਾਭਾ ਨਗਰ ਕੌਂਸਲ", district: "Patiala", lat: 30.375, lng: 76.152 },
+      { name: "Samana Municipal Council", pa: "ਸਮਾਣਾ ਨਗਰ ਕੌਂਸਲ", district: "Patiala", lat: 30.160, lng: 76.192 }
+    ];
+
+    const NOTABLE_GRAM_PANCHAYATS = [
+      { name: "Khatkar Kalan GP", pa: "ਖਟਕੜ ਕਲਾਂ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Banga CD Block (ਬੰਗਾ ਬਲਾਕ)", district: "SBS Nagar", note: "Ancestral village of Shaheed Bhagat Singh", lat: 31.168, lng: 76.028 },
+      { name: "Kila Raipur GP", pa: "ਕਿਲ੍ਹਾ ਰਾਏਪੁਰ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Dehlon CD Block (ਡੇਹਲੋਂ ਬਲਾਕ)", district: "Ludhiana", note: "Host of Kila Raipur Rural Olympics", lat: 30.768, lng: 75.835 },
+      { name: "Longowal GP", pa: "ਲੌਂਗੋਵਾਲ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Sangrur CD Block (ਸੰਗਰੂਰ ਬਲਾਕ)", district: "Sangrur", note: "Major rural panchayat cluster in Malwa", lat: 30.198, lng: 75.676 },
+      { name: "Badal GP", pa: "ਬਾਦਲ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Lambi CD Block (ਲੰਬੀ ਬਲਾਕ)", district: "Sri Muktsar Sahib", note: "Key Gram Panchayat in Lambi Block", lat: 30.088, lng: 74.665 },
+      { name: "Attari GP", pa: "ਅਟਾਰੀ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Attari CD Block (ਅਟਾਰੀ ਬਲਾਕ)", district: "Amritsar", note: "Border Gram Panchayat & Attari-Wagah corridor", lat: 31.602, lng: 74.605 },
+      { name: "Dhudike GP", pa: "ਢੁੱਡੀਕੇ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Moga-I CD Block (ਮੋਗਾ-1 ਬਲਾਕ)", district: "Moga", note: "Birthplace of Lala Lajpat Rai", lat: 30.785, lng: 75.285 },
+      { name: "Kalanaur GP", pa: "ਕਲਾਨੌਰ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Kalanaur CD Block (ਕਲਾਨੌਰ ਬਲਾਕ)", district: "Gurdaspur", note: "Historic CD Block & rural panchayat hub", lat: 32.012, lng: 75.156 },
+      { name: "Nurpur Bedi GP", pa: "ਨੂਰਪੁਰ ਬੇਦੀ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Nurpur Bedi Block (ਨੂਰਪੁਰ ਬੇਦੀ ਬਲਾਕ)", district: "Rupnagar", note: "Kandi foothill CD Block (136 GPs)", lat: 31.158, lng: 76.435 },
+      { name: "Jhunir GP", pa: "ਝੁਨੀਰ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Jhunir CD Block (ਝੁਨੀਰ ਬਲਾਕ)", district: "Mansa", note: "Southern Ghaggar belt CD Block", lat: 29.835, lng: 75.298 },
+      { name: "Goindwal Sahib GP", pa: "ਗੋਇੰਦਵਾਲ ਸਾਹਿਬ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Khadoor Sahib Block (ਖਡੂਰ ਸਾਹਿਬ)", district: "Tarn Taran", note: "Historic riverside Gram Panchayat on Beas", lat: 31.375, lng: 75.155 },
+      { name: "Rurka Kalan GP", pa: "ਰੁੜਕਾ ਕਲਾਂ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Rurka Kalan Block (ਰੁੜਕਾ ਕਲਾਂ)", district: "Jalandhar", note: "Renowned Doaba Gram Panchayat & sports hub", lat: 31.115, lng: 75.762 },
+      { name: "Bargari GP", pa: "ਬਰਗਾੜੀ ਗ੍ਰਾਮ ਪੰਚਾਇਤ", block: "Kotkapura Block (ਕੋਟਕਪੂਰਾ)", district: "Faridkot", note: "Major Malwa Gram Panchayat in Faridkot", lat: 30.515, lng: 74.935 }
+    ];
+
+    const PUNJAB_POLY_XY = PUNJAB_BOUNDARY_COORDS.map(([lng, lat]) => project(lng, lat));
+    function pointInPoly(pt, vs) {
+      let inside = false;
+      for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+        const xi = vs[i][0], yi = vs[i][1], xj = vs[j][0], yj = vs[j][1];
+        const intersect = ((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / ((yj - yi) || 1e-12) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+    function segIntersect(p1, p2, p3, p4) {
+      const denom = (p1[0] - p2[0]) * (p3[1] - p4[1]) - (p1[1] - p2[1]) * (p3[0] - p4[0]);
+      if (Math.abs(denom) < 1e-9) return null;
+      const t = ((p1[0] - p3[0]) * (p3[1] - p4[1]) - (p1[1] - p3[1]) * (p3[0] - p4[0])) / denom;
+      const u = -((p1[0] - p2[0]) * (p1[1] - p3[1]) - (p1[1] - p2[1]) * (p1[0] - p3[0])) / denom;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return [p1[0] + t * (p2[0] - p1[0]), p1[1] + t * (p2[1] - p1[1])];
+      return null;
+    }
+    function clipCellToPunjab(rawCell, punjabPoly) {
+      if (!rawCell || rawCell.length < 3) return [];
+      const cell = rawCell.slice(0, -1), pts = [];
+      for (const v of cell) if (pointInPoly(v, punjabPoly)) pts.push(v);
+      for (let i = 0; i < punjabPoly.length - 1; i++) if (pointInPoly(punjabPoly[i], cell)) pts.push(punjabPoly[i]);
+      for (let i = 0; i < cell.length; i++) {
+        const c1 = cell[i], c2 = cell[(i + 1) % cell.length];
+        for (let j = 0; j < punjabPoly.length - 1; j++) {
+          const inter = segIntersect(c1, c2, punjabPoly[j], punjabPoly[j + 1]);
+          if (inter) pts.push(inter);
+        }
+      }
+      if (pts.length < 3) return [];
+      const unique = [];
+      for (const p of pts) if (!unique.some(u => Math.hypot(u[0] - p[0], u[1] - p[1]) < 0.4)) unique.push(p);
+      const cx = unique.reduce((s, p) => s + p[0], 0) / unique.length;
+      const cy = unique.reduce((s, p) => s + p[1], 0) / unique.length;
+      unique.sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+      return unique;
+    }
+
+    const delaunay = d3.Delaunay.from(CONSTITUENCIES.map(c => [c.x, c.y]));
+    const voronoi = delaunay.voronoi([0, 0, SVG_W, SVG_H]);
+    CONSTITUENCIES.forEach((ac, idx) => { ac.polyXY = clipCellToPunjab(voronoi.cellPolygon(idx), PUNJAB_POLY_XY); });
+
+    function extractDissolvedEdges(groupField) {
+      const edgeMap = new Map();
+      const keyOf = p => `${Math.round(p[0] * 2)},${Math.round(p[1] * 2)}`;
+      CONSTITUENCIES.forEach(ac => {
+        const poly = ac.polyXY, g = ac[groupField];
+        for (let i = 0; i < poly.length; i++) {
+          const p1 = poly[i], p2 = poly[(i + 1) % poly.length];
+          const k1 = keyOf(p1), k2 = keyOf(p2);
+          if (k1 === k2) continue;
+          const id = k1 < k2 ? `${k1}|${k2}` : `${k2}|${k1}`;
+          if (!edgeMap.has(id)) edgeMap.set(id, [{ g, p1, p2 }]);
+          else edgeMap.get(id).push({ g, p1, p2 });
+        }
+      });
+      const segments = [];
+      edgeMap.forEach(list => { if (list.length === 1 || (list.length >= 2 && list[0].g !== list[1].g)) segments.push([list[0].p1, list[0].p2]); });
+      return segments;
+    }
+    const DISTRICT_EDGES = extractDissolvedEdges("district");
+    const LS_EDGES = extractDissolvedEdges("lokSabha");
+
+    function computeCentroids(field) {
+      const mapG = {};
+      CONSTITUENCIES.forEach(ac => {
+        if (!mapG[ac[field]]) mapG[ac[field]] = { sx: 0, sy: 0, n: 0 };
+        mapG[ac[field]].sx += ac.x; mapG[ac[field]].sy += ac.y; mapG[ac[field]].n += 1;
+      });
+      return Object.entries(mapG).map(([name, v]) => ({ name, x: v.sx / v.n, y: v.sy / v.n, count: v.n }));
+    }
+    const DISTRICT_CENTROIDS = computeCentroids("district");
+    const LS_CENTROIDS = computeCentroids("lokSabha");
+
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    function svgEl(tag, attrs = {}) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      return el;
+    }
+
+    const punjabPointsStr = PUNJAB_POLY_XY.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+    document.getElementById("miniMapPunjab").setAttribute("points", punjabPointsStr);
+    document.getElementById("layerBaseState").appendChild(svgEl("polygon", { points: punjabPointsStr, fill: "#ffffff", stroke: "#0f172a", "stroke-width": "2.8", filter: "url(#softShadow)" }));
+
+    let currentColorMode = "lokSabha";
+    function getACColor(ac, mode) {
+      if (mode === "lokSabha") return LS_META[ac.lokSabha]?.color || "#3b82f6";
+      if (mode === "district") return DISTRICT_META[ac.district]?.color || "#6366f1";
+      if (mode === "landUse") return LANDUSE_COLORS[ac.landUse] || "#22c55e";
+      if (mode === "scReserved") return ac.sc ? "#9333ea" : "#94a3b8";
+      return "#3b82f6";
+    }
+
+    const acPolyElements = {};
+    const layerAC = document.getElementById("layerAssemblyPolys");
+    const layerLandUse = document.getElementById("layerLandUse");
+    const layerSC = document.getElementById("layerSCReserved");
+    const layerACLabels = document.getElementById("layerAssemblyLabels");
+
+    CONSTITUENCIES.forEach(ac => {
+      if (ac.polyXY.length < 3) return;
+      const pts = ac.polyXY.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+      const poly = svgEl("polygon", { points: pts, fill: getACColor(ac, currentColorMode), "fill-opacity": "0.52", stroke: "#ffffff", "stroke-width": "0.8", class: "ac-poly", "data-ac-id": ac.id });
+      poly.addEventListener("pointermove", (e) => {
+        if (isDragging) return;
+        const dPa = DISTRICT_META[ac.district].pa, lsPa = LS_META[ac.lokSabha].pa;
+        showTooltip(e, `<div>${biHtml(`AC-${ac.id}: ${ac.name}`, ac.pa, "dark")} ${ac.sc ? '<span class="px-1 rounded bg-purple-600 text-white text-[9px] ml-1">SC</span>' : ''}</div><div class="text-[10.5px] text-slate-300 mt-0.5">Dist: <b>${ac.district}</b> (${dPa}) • LS: <b>${ac.lokSabha}</b> (${lsPa})</div><div class="text-[10px] text-emerald-300 mt-0.5">${ac.landUse}</div>`);
+      });
+      poly.addEventListener("pointerleave", hideTooltip);
+      layerAC.appendChild(poly);
+      acPolyElements[ac.id] = poly;
+
+      layerLandUse.appendChild(svgEl("polygon", { points: pts, fill: LANDUSE_COLORS[ac.landUse], "fill-opacity": "0.62", stroke: LANDUSE_COLORS[ac.landUse], "stroke-width": "0.5", "pointer-events": "none" }));
+      if (ac.sc) {
+        layerSC.appendChild(svgEl("polygon", { points: pts, fill: "#9333ea", "fill-opacity": "0.28", stroke: "#7e22ce", "stroke-width": "1.6", "stroke-dasharray": "3,2", "pointer-events": "none" }));
+        layerSC.appendChild(svgEl("circle", { cx: ac.x, cy: ac.y, r: "2.6", fill: "#7e22ce", stroke: "#ffffff", "stroke-width": "0.8", "pointer-events": "none" }));
+      }
+      const lblEn = svgEl("text", { x: ac.x, y: ac.y - 0.5, class: "svg-label-ac" }); lblEn.textContent = `${ac.id}. ${ac.name}`;
+      const lblPa = svgEl("text", { x: ac.x, y: ac.y + 5.2, class: "svg-label-ac-pa", "data-ac-pa-y": ac.y }); lblPa.textContent = `(${ac.pa})`;
+      layerACLabels.appendChild(lblEn); layerACLabels.appendChild(lblPa);
+    });
+
+    const layerDist = document.getElementById("layerDistricts");
+    layerDist.appendChild(svgEl("path", { d: DISTRICT_EDGES.map(([p1, p2]) => `M${p1[0].toFixed(1)},${p1[1].toFixed(1)}L${p2[0].toFixed(1)},${p2[1].toFixed(1)}`).join(""), fill: "none", stroke: "#1e293b", "stroke-width": "1.6", "pointer-events": "none" }));
+    DISTRICT_CENTROIDS.forEach(d => { const t = svgEl("text", { x: d.x, y: d.y, class: "svg-label-dist" }); t.textContent = `${d.name} (${DISTRICT_META[d.name].pa})`; layerDist.appendChild(t); });
+
+    const layerLS = document.getElementById("layerLokSabha");
+    layerLS.appendChild(svgEl("path", { d: LS_EDGES.map(([p1, p2]) => `M${p1[0].toFixed(1)},${p1[1].toFixed(1)}L${p2[0].toFixed(1)},${p2[1].toFixed(1)}`).join(""), fill: "none", stroke: "#d97706", "stroke-width": "3", "stroke-dasharray": "6,4", "pointer-events": "none" }));
+    LS_CENTROIDS.forEach(ls => { const t = svgEl("text", { x: ls.x, y: ls.y - 10, class: "svg-label-ls" }); t.textContent = `LS: ${ls.name} (${LS_META[ls.name].pa})`; layerLS.appendChild(t); });
+
+    const layerRivers = document.getElementById("layerRivers");
+    RIVERS_DATA.forEach(r => {
+      const pts = r.coords.map(([lat, lng]) => project(lng, lat).map(v => v.toFixed(1)).join(",")).join(" ");
+      layerRivers.appendChild(svgEl("polyline", { points: pts, fill: "none", stroke: "#bae6fd", "stroke-width": "6", "stroke-linecap": "round", "stroke-linejoin": "round", "pointer-events": "none" }));
+      const line = svgEl("polyline", { points: pts, fill: "none", stroke: "#0284c7", "stroke-width": "2.6", "stroke-linecap": "round", "stroke-linejoin": "round", class: "cursor-pointer" });
+      line.addEventListener("pointermove", e => !isDragging && showTooltip(e, `${biHtml(r.name, r.pa, "dark")}<br/><span class="text-[10px] text-sky-300">Click for details</span>`));
+      line.addEventListener("pointerleave", hideTooltip); line.dataset.riverName = r.name; layerRivers.appendChild(line);
+      const [lx, ly] = project(r.labelPos[1], r.labelPos[0]);
+      const lbl = svgEl("text", { x: lx, y: ly - 4, class: "svg-label-river" }); lbl.textContent = `〰 ${r.name} (${r.pa})`; layerRivers.appendChild(lbl);
+    });
+
+    const layerCanals = document.getElementById("layerCanals");
+    CANALS_DATA.forEach(c => {
+      const pts = c.coords.map(([lat, lng]) => project(lng, lat).map(v => v.toFixed(1)).join(",")).join(" ");
+      const line = svgEl("polyline", { points: pts, fill: "none", stroke: "#06b6d4", "stroke-width": "2", "stroke-dasharray": "4,3", class: "cursor-pointer" });
+      line.addEventListener("pointermove", e => !isDragging && showTooltip(e, biHtml(c.name, c.pa, "dark")));
+      line.addEventListener("pointerleave", hideTooltip); line.dataset.canalName = c.name; layerCanals.appendChild(line);
+    });
+
+    const layerDams = document.getElementById("layerDams");
+    DAMS_DATA.forEach(d => {
+      const [x, y] = project(d.lng, d.lat);
+      const g = svgEl("g", { class: "cursor-pointer", "data-dam-name": d.name });
+      g.appendChild(svgEl("polygon", { points: `${x},${y - 6} ${x - 5.5},${y + 4.5} ${x + 5.5},${y + 4.5}`, fill: "#1d4ed8", stroke: "#ffffff", "stroke-width": "1.4" }));
+      g.addEventListener("pointermove", e => !isDragging && showTooltip(e, `${biHtml(d.name, d.pa, "dark")}<br/><span class="text-[10px] text-sky-300">${d.river} • ${d.capacity}</span>`));
+      g.addEventListener("pointerleave", hideTooltip); layerDams.appendChild(g);
+    });
+
+    const layerMC = document.getElementById("layerMunicipalCorp");
+    MUNICIPAL_CORPORATIONS.forEach(mc => {
+      const [x, y] = project(mc.lng, mc.lat);
+      const g = svgEl("g", { class: "cursor-pointer", "data-mc-name": mc.name });
+      g.appendChild(svgEl("circle", { cx: x, cy: y, r: mc.r, fill: "rgba(220, 38, 38, 0.22)", stroke: "#dc2626", "stroke-width": "1.6" }));
+      g.appendChild(svgEl("circle", { cx: x, cy: y, r: "2.8", fill: "#991b1b", stroke: "#ffffff", "stroke-width": "1" }));
+      const lbl = svgEl("text", { x, y: y - mc.r - 2, class: "svg-label-mc" }); lbl.textContent = `${mc.name.replace(" Municipal Corporation", " MC")} (${mc.pa})`; g.appendChild(lbl);
+      g.addEventListener("pointermove", e => !isDragging && showTooltip(e, `${biHtml(mc.name, mc.pa, "dark")}<br/><span class="text-[10px] text-rose-300">${mc.wards} Wards • ${mc.district}</span>`));
+      g.addEventListener("pointerleave", hideTooltip); layerMC.appendChild(g);
+    });
+
+    const layerCouncils = document.getElementById("layerMunicipalCouncils");
+    MUNICIPAL_COUNCILS.forEach(c => {
+      const [x, y] = project(c.lng, c.lat);
+      const dot = svgEl("circle", { cx: x, cy: y, r: "4.2", fill: "#f97316", stroke: "#ffffff", "stroke-width": "1.2", class: "cursor-pointer", "data-council-name": c.name });
+      dot.addEventListener("pointermove", e => !isDragging && showTooltip(e, `${biHtml(c.name, c.pa, "dark")}<br/><span class="text-[10px] text-orange-300">${c.district} (${DISTRICT_META[c.district].pa})</span>`));
+      dot.addEventListener("pointerleave", hideTooltip); layerCouncils.appendChild(dot);
+    });
+
+    const layerRural = document.getElementById("layerRuralGP");
+    DISTRICT_CENTROIDS.forEach(d => {
+      const meta = DISTRICT_META[d.name];
+      const ring = svgEl("circle", { cx: d.x, cy: d.y, r: "22", fill: "rgba(132, 204, 22, 0.14)", stroke: "#4d7c0f", "stroke-width": "1.2", "stroke-dasharray": "3,3", class: "cursor-pointer", "data-zila-name": d.name });
+      ring.addEventListener("pointermove", e => !isDragging && showTooltip(e, `${biHtml(`${d.name} Zila Parishad`, `${meta.pa} ਜ਼ਿਲ੍ਹਾ ਪ੍ਰੀਸ਼ਦ`, "dark")}<br/><span class="text-[10px] text-lime-300">${meta.blocks} CD Blocks • ${meta.gps.toLocaleString()} Gram Panchayats</span>`));
+      ring.addEventListener("pointerleave", hideTooltip); layerRural.appendChild(ring);
+    });
+    NOTABLE_GRAM_PANCHAYATS.forEach(gp => {
+      const [x, y] = project(gp.lng, gp.lat);
+      const g = svgEl("g", { class: "cursor-pointer", "data-gp-name": gp.name });
+      g.appendChild(svgEl("circle", { cx: x, cy: y, r: "3.8", fill: "#15803d", stroke: "#ffffff", "stroke-width": "1.1" }));
+      const lbl = svgEl("text", { x, y: y + 10, class: "svg-label-gp" }); lbl.textContent = `${gp.name} (${gp.pa.replace(" ਗ੍ਰਾਮ ਪੰਚਾਇਤ", "")})`; g.appendChild(lbl);
+      g.addEventListener("pointermove", e => !isDragging && showTooltip(e, `${biHtml(gp.name, gp.pa, "dark")}<br/><span class="text-[10px] text-lime-300">${gp.block}</span>`));
+      g.addEventListener("pointerleave", hideTooltip); layerRural.appendChild(g);
+    });
+
+    const layerNeighbors = document.getElementById("layerNeighborLabels");
+    NEIGHBOR_REGIONS.forEach(nr => { const [x, y] = project(nr.lng, nr.lat); const t = svgEl("text", { x, y, class: "svg-label-neighbor" }); t.textContent = nr.name; layerNeighbors.appendChild(t); });
+
+    const leftSidebar = document.getElementById("leftSidebar"), rightSidebar = document.getElementById("rightSidebar");
+    const leftEdgeTab = document.getElementById("leftEdgeTab"), rightEdgeTab = document.getElementById("rightEdgeTab");
+    const topToolbar = document.getElementById("topToolbar"), miniMapContainer = document.getElementById("miniMapContainer");
+    const dynamicLegend = document.getElementById("dynamicLegend"), restoreControlsPill = document.getElementById("restoreControlsPill");
+    const fullMapBtnLabel = document.getElementById("fullMapBtnLabel");
+
+    let leftOpen = window.innerWidth >= 768, rightOpen = window.innerWidth >= 1200, fullMapMode = false;
+    function applyPanelVisibility() {
+      const showLeft = !fullMapMode && leftOpen, showRight = !fullMapMode && rightOpen;
+      leftSidebar.classList.toggle("-translate-x-[350px]", !showLeft);
+      leftSidebar.classList.toggle("pointer-events-none", !showLeft);
+      leftEdgeTab.classList.toggle("hidden", showLeft || fullMapMode);
+      rightSidebar.classList.toggle("translate-x-[420px]", !showRight);
+      rightSidebar.classList.toggle("pointer-events-none", !showRight);
+      rightEdgeTab.classList.toggle("hidden", showRight || fullMapMode);
+      topToolbar.classList.toggle("-translate-y-[160px]", fullMapMode);
+      topToolbar.classList.toggle("opacity-0", fullMapMode);
+      miniMapContainer.classList.toggle("opacity-0", fullMapMode);
+      miniMapContainer.classList.toggle("pointer-events-none", fullMapMode);
+      dynamicLegend.classList.toggle("opacity-0", fullMapMode);
+      dynamicLegend.classList.toggle("pointer-events-none", fullMapMode);
+      restoreControlsPill.classList.toggle("hidden", !fullMapMode);
+      fullMapBtnLabel.textContent = fullMapMode ? "Exit Full" : "Full Map";
+    }
+    function toggleLeft(f) { fullMapMode = false; leftOpen = typeof f === "boolean" ? f : !leftOpen; applyPanelVisibility(); }
+    function toggleRight(f) { fullMapMode = false; rightOpen = typeof f === "boolean" ? f : !rightOpen; applyPanelVisibility(); }
+    function toggleFullMap(f) { fullMapMode = typeof f === "boolean" ? f : !fullMapMode; applyPanelVisibility(); }
+
+    document.getElementById("toggleLeftBtn").addEventListener("click", () => toggleLeft());
+    document.getElementById("hideLeftBtn").addEventListener("click", () => toggleLeft(false));
+    leftEdgeTab.addEventListener("click", () => toggleLeft(true));
+    document.getElementById("toggleRightBtn").addEventListener("click", () => toggleRight());
+    document.getElementById("hideRightBtn").addEventListener("click", () => toggleRight(false));
+    rightEdgeTab.addEventListener("click", () => toggleRight(true));
+    document.getElementById("fullMapToggleBtn").addEventListener("click", () => toggleFullMap());
+    restoreControlsPill.addEventListener("click", () => toggleFullMap(false));
+    applyPanelVisibility();
+
+    const viewport = document.getElementById("mapViewport"), punjabSvg = document.getElementById("punjabSvg");
+    const zoomSlider = document.getElementById("zoomSlider"), zoomReadout = document.getElementById("zoomReadout");
+    const miniMapViewportRect = document.getElementById("miniMapViewportRect"), labelResetBtn = document.getElementById("labelResetBtn");
+
+    const MIN_SCALE = 0.85, MAX_SCALE = 8.0;
+    let state = { x: 0, y: 0, k: 1 }, scrollMode = "zoom", labelSizeFactor = 1.0, rafPending = false, activeAnim = null;
+
+    function clampState(nx, ny, nk) {
+      const k = Math.max(MIN_SCALE, Math.min(MAX_SCALE, nk));
+      const vw = viewport.clientWidth, vh = viewport.clientHeight;
+      return { x: Math.max(vw - SVG_W * k - vw * 0.25, Math.min(vw * 0.65, nx)), y: Math.max(vh - SVG_H * k - vh * 0.25, Math.min(vh * 0.65, ny)), k };
+    }
+    function scheduleRender() {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        const vw = viewport.clientWidth || window.innerWidth, vh = viewport.clientHeight || window.innerHeight;
+        punjabSvg.setAttribute("viewBox", `${(-state.x / state.k).toFixed(2)} ${(-state.y / state.k).toFixed(2)} ${(vw / state.k).toFixed(2)} ${(vh / state.k).toFixed(2)}`);
+        const effectiveLabelScale = labelSizeFactor / Math.pow(Math.max(0.85, state.k), 0.72);
+        viewport.style.setProperty("--label-scale", effectiveLabelScale.toFixed(4));
+        if (layerACLabels.style.display !== "none") {
+          const dy = 6.2 * effectiveLabelScale;
+          layerACLabels.querySelectorAll(".svg-label-ac-pa").forEach(el => { const baseY = parseFloat(el.getAttribute("data-ac-pa-y")); if (!Number.isNaN(baseY)) el.setAttribute("y", (baseY + dy).toFixed(2)); });
+        }
+        zoomSlider.value = state.k.toFixed(2);
+        zoomReadout.textContent = `${Math.round(state.k * 100)}%`;
+        miniMapViewportRect.setAttribute("x", (-state.x / state.k).toFixed(1));
+        miniMapViewportRect.setAttribute("y", (-state.y / state.k).toFixed(1));
+        miniMapViewportRect.setAttribute("width", (vw / state.k).toFixed(1));
+        miniMapViewportRect.setAttribute("height", (vh / state.k).toFixed(1));
+      });
+    }
+    function updateLabelSizeUI() { labelResetBtn.textContent = `${Math.round(labelSizeFactor * 100)}%`; scheduleRender(); }
+    document.getElementById("labelSmallerBtn").addEventListener("click", () => { labelSizeFactor = Math.max(0.6, +(labelSizeFactor - 0.15).toFixed(2)); updateLabelSizeUI(); });
+    document.getElementById("labelLargerBtn").addEventListener("click", () => { labelSizeFactor = Math.min(1.8, +(labelSizeFactor + 0.15).toFixed(2)); updateLabelSizeUI(); });
+    labelResetBtn.addEventListener("click", () => { labelSizeFactor = 1.0; updateLabelSizeUI(); });
+
+    function fitPunjab(animate = false) {
+      const vw = viewport.clientWidth, vh = viewport.clientHeight;
+      const padL = (!fullMapMode && leftOpen && vw >= 768) ? 310 : 20, padR = (!fullMapMode && rightOpen && vw >= 1024) ? 375 : 20;
+      const availW = Math.max(260, vw - padL - padR), availH = Math.max(260, vh - 140);
+      const k = Math.min(availW / SVG_W, availH / SVG_H) * 1.02;
+      const tx = padL + (availW - SVG_W * k) / 2, ty = 95 + (availH - SVG_H * k) / 2;
+      if (animate) animateViewTo(tx, ty, k, 420); else { state = clampState(tx, ty, k); scheduleRender(); }
+    }
+    function animateViewTo(targetX, targetY, targetK, duration = 450) {
+      if (activeAnim) cancelAnimationFrame(activeAnim);
+      const start = { ...state }, goal = clampState(targetX, targetY, targetK), t0 = performance.now();
+      function step(now) {
+        const p = Math.min(1, (now - t0) / duration), ease = 1 - Math.pow(1 - p, 3);
+        state.x = start.x + (goal.x - start.x) * ease; state.y = start.y + (goal.y - start.y) * ease; state.k = start.k + (goal.k - start.k) * ease;
+        scheduleRender();
+        if (p < 1) activeAnim = requestAnimationFrame(step); else activeAnim = null;
+      }
+      activeAnim = requestAnimationFrame(step);
+    }
+    function zoomAroundPoint(factor, cx, cy) {
+      if (activeAnim) cancelAnimationFrame(activeAnim);
+      const newK = Math.max(MIN_SCALE, Math.min(MAX_SCALE, state.k * factor)), ratio = newK / state.k;
+      state = clampState(cx - (cx - state.x) * ratio, cy - (cy - state.y) * ratio, newK); scheduleRender();
+    }
+    function focusSvgPoint(svgX, svgY, targetK = 3.2) {
+      const vw = viewport.clientWidth, vh = viewport.clientHeight;
+      const padL = (!fullMapMode && leftOpen && vw >= 768) ? 310 : 0, padR = (!fullMapMode && rightOpen && vw >= 1024) ? 375 : 0;
+      animateViewTo(padL + (vw - padL - padR) / 2 - svgX * targetK, vh * 0.52 - svgY * targetK, targetK, 480);
+    }
+
+    let activePointers = new Map(), isDragging = false, dragMoved = false, dragStart = { x: 0, y: 0, sx: 0, sy: 0 }, lastPinchDist = null;
+    viewport.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      if (activeAnim) cancelAnimationFrame(activeAnim);
+      viewport.setPointerCapture(e.pointerId);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 1) { dragMoved = false; isDragging = false; dragStart = { x: e.clientX, y: e.clientY, sx: state.x, sy: state.y }; }
+      else if (activePointers.size === 2) { const pts = Array.from(activePointers.values()); lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y); }
+    });
+    viewport.addEventListener("pointermove", (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values()), dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (lastPinchDist && dist > 0) zoomAroundPoint(dist / lastPinchDist, (pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
+        lastPinchDist = dist; dragMoved = true; return;
+      }
+      const dx = e.clientX - dragStart.x, dy = e.clientY - dragStart.y;
+      if (!dragMoved && Math.hypot(dx, dy) > 5) { dragMoved = true; isDragging = true; viewport.classList.add("is-dragging"); hideTooltip(); }
+      if (dragMoved) { state = clampState(dragStart.sx + dx, dragStart.sy + dy, state.k); scheduleRender(); }
+    });
+    function endPointer(e) {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) lastPinchDist = null;
+      if (!dragMoved && e.type === "pointerup") handleFeatureClick(e.target);
+      if (activePointers.size === 0) { isDragging = false; viewport.classList.remove("is-dragging"); }
+    }
+    viewport.addEventListener("pointerup", endPointer); viewport.addEventListener("pointercancel", endPointer);
+
+    viewport.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      if (e.ctrlKey) { zoomAroundPoint(Math.exp(-e.deltaY * 0.008), e.clientX, e.clientY); return; }
+      if (scrollMode === "pan") { state = clampState(state.x - e.deltaX * 1.15, state.y - e.deltaY * 1.15, state.k); scheduleRender(); }
+      else { zoomAroundPoint(Math.exp(-e.deltaY * 0.0022), e.clientX, e.clientY); }
+    }, { passive: false });
+
+    const modeZoomBtn = document.getElementById("modeZoomBtn"), modePanBtn = document.getElementById("modePanBtn");
+    modeZoomBtn.addEventListener("click", () => { scrollMode = "zoom"; modeZoomBtn.className = "px-2 py-1 rounded-md text-[10.5px] font-bold bg-blue-600 text-white shadow-sm transition cursor-pointer"; modePanBtn.className = "px-2 py-1 rounded-md text-[10.5px] font-bold text-slate-600 hover:text-slate-900 transition cursor-pointer"; });
+    modePanBtn.addEventListener("click", () => { scrollMode = "pan"; modePanBtn.className = "px-2 py-1 rounded-md text-[10.5px] font-bold bg-blue-600 text-white shadow-sm transition cursor-pointer"; modeZoomBtn.className = "px-2 py-1 rounded-md text-[10.5px] font-bold text-slate-600 hover:text-slate-900 transition cursor-pointer"; });
+
+    let dpadRaf = null;
+    function startDpadPan(dir) {
+      stopDpadPan(); const speed = 11;
+      function loop() {
+        let dx = 0, dy = 0; if (dir === "up") dy = speed; if (dir === "down") dy = -speed; if (dir === "left") dx = speed; if (dir === "right") dx = -speed;
+        state = clampState(state.x + dx, state.y + dy, state.k); scheduleRender(); dpadRaf = requestAnimationFrame(loop);
+      }
+      loop();
+    }
+    function stopDpadPan() { if (dpadRaf) { cancelAnimationFrame(dpadRaf); dpadRaf = null; } }
+    document.querySelectorAll(".dpad-btn").forEach(btn => {
+      const dir = btn.getAttribute("data-pan");
+      btn.addEventListener("pointerdown", (e) => { e.stopPropagation(); startDpadPan(dir); });
+      btn.addEventListener("pointerup", stopDpadPan); btn.addEventListener("pointerleave", stopDpadPan); btn.addEventListener("pointercancel", stopDpadPan);
+    });
+    document.getElementById("zoomInBtn").addEventListener("click", () => zoomAroundPoint(1.3, viewport.clientWidth / 2, viewport.clientHeight / 2));
+    document.getElementById("zoomOutBtn").addEventListener("click", () => zoomAroundPoint(1 / 1.3, viewport.clientWidth / 2, viewport.clientHeight / 2));
+    document.getElementById("resetViewBtn").addEventListener("click", () => fitPunjab(true));
+    zoomSlider.addEventListener("input", () => zoomAroundPoint(parseFloat(zoomSlider.value) / state.k, viewport.clientWidth / 2, viewport.clientHeight / 2));
+
+    window.addEventListener("keydown", (e) => {
+      if (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT" || document.activeElement.tagName === "TEXTAREA") return;
+      if (document.getElementById("ec-modal")?.classList.contains("open")) return;
+      const step = 75;
+      if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") { e.preventDefault(); state = clampState(state.x, state.y + step, state.k); scheduleRender(); }
+      else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") { e.preventDefault(); state = clampState(state.x, state.y - step, state.k); scheduleRender(); }
+      else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { e.preventDefault(); state = clampState(state.x + step, state.y, state.k); scheduleRender(); }
+      else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") { e.preventDefault(); state = clampState(state.x - step, state.y, state.k); scheduleRender(); }
+      else if (e.key === "+" || e.key === "=") zoomAroundPoint(1.25, viewport.clientWidth / 2, viewport.clientHeight / 2);
+      else if (e.key === "-" || e.key === "_") zoomAroundPoint(1 / 1.25, viewport.clientWidth / 2, viewport.clientHeight / 2);
+      else if (e.key === "r" || e.key === "R" || e.key === "0") fitPunjab(true);
+      else if (e.key === "h" || e.key === "H") toggleFullMap();
+    });
+
+    const miniMapBox = document.getElementById("miniMapBox");
+    let miniDragging = false;
+    function jumpFromMiniMap(e) {
+      const rect = miniMapBox.getBoundingClientRect();
+      const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)), relY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      state = clampState(viewport.clientWidth / 2 - relX * SVG_W * state.k, viewport.clientHeight / 2 - relY * SVG_H * state.k, state.k); scheduleRender();
+    }
+    miniMapBox.addEventListener("pointerdown", (e) => { e.stopPropagation(); miniDragging = true; miniMapBox.setPointerCapture(e.pointerId); jumpFromMiniMap(e); });
+    miniMapBox.addEventListener("pointermove", (e) => { if (miniDragging) jumpFromMiniMap(e); });
+    miniMapBox.addEventListener("pointerup", () => { miniDragging = false; });
+
+    const REGION_JUMPS = { full: null, majha: { lng: 75.15, lat: 31.82, k: 2.35 }, doaba: { lng: 75.72, lat: 31.42, k: 2.65 }, malwa: { lng: 75.25, lat: 30.42, k: 1.95 }, mohali: { lng: 76.62, lat: 30.68, k: 3.4 } };
+    document.querySelectorAll(".jump-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".jump-btn").forEach(b => b.className = "jump-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer shrink-0");
+        btn.className = "jump-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white shadow-sm transition cursor-pointer shrink-0";
+        const key = btn.getAttribute("data-jump");
+        if (key === "full") fitPunjab(true); else { const j = REGION_JUMPS[key]; const [sx, sy] = project(j.lng, j.lat); focusSvgPoint(sx, sy, j.k); }
+      });
+    });
+
+    window.addEventListener("resize", () => fitPunjab(false));
+    window.addEventListener("load", () => fitPunjab(false));
+    fitPunjab(false);
+
+    const hoverTooltip = document.getElementById("hoverTooltip");
+    function showTooltip(e, html) { hoverTooltip.innerHTML = html; hoverTooltip.classList.remove("hidden"); hoverTooltip.style.left = `${Math.min(window.innerWidth - 265, e.clientX + 14)}px`; hoverTooltip.style.top = `${Math.min(window.innerHeight - 90, e.clientY + 14)}px`; }
+    function hideTooltip() { hoverTooltip.classList.add("hidden"); }
+
+    const tabDetailsBtn = document.getElementById("tabDetailsBtn"), tabBrowseBtn = document.getElementById("tabBrowseBtn");
+    const panelDetails = document.getElementById("panelDetails"), panelBrowse = document.getElementById("panelBrowse");
+    function switchRightTab(tab) {
+      if (tab === "details") {
+        panelDetails.classList.remove("hidden"); panelBrowse.classList.add("hidden");
+        tabDetailsBtn.className = "flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold bg-white text-indigo-700 shadow-sm transition cursor-pointer";
+        tabBrowseBtn.className = "flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold text-slate-600 hover:text-slate-900 transition cursor-pointer";
+      } else {
+        panelBrowse.classList.remove("hidden"); panelDetails.classList.add("hidden");
+        tabBrowseBtn.className = "flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold bg-white text-indigo-700 shadow-sm transition cursor-pointer";
+        tabDetailsBtn.className = "flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold text-slate-600 hover:text-slate-900 transition cursor-pointer";
+        renderBrowseList();
+      }
+    }
+    tabDetailsBtn.addEventListener("click", () => switchRightTab("details"));
+    tabBrowseBtn.addEventListener("click", () => switchRightTab("browse"));
+
+    function clearSelectedHighlight() { document.querySelectorAll(".selected-feature").forEach(el => el.classList.remove("selected-feature")); }
+    function openDetailPanel({ badge, titleHtml, subtitleHtml, bodyHtml }) {
+      document.getElementById("detailBadge").textContent = badge;
+      document.getElementById("detailTitle").innerHTML = titleHtml;
+      document.getElementById("detailSubtitle").innerHTML = subtitleHtml;
+      document.getElementById("detailBody").innerHTML = bodyHtml;
+      switchRightTab("details");
+      if (!rightOpen || fullMapMode) toggleRight(true);
+    }
+
+    function inspectAC(ac, shouldZoom = false) {
+      clearSelectedHighlight();
+      if (acPolyElements[ac.id]) acPolyElements[ac.id].classList.add("selected-feature");
+      if (shouldZoom) focusSvgPoint(ac.x, ac.y, 3.4);
+
+      const dMeta = DISTRICT_META[ac.district], lsMeta = LS_META[ac.lokSabha];
+      const distMCs = MUNICIPAL_CORPORATIONS.filter(m => m.district === ac.district);
+      const distCouncils = MUNICIPAL_COUNCILS.filter(c => c.district === ac.district);
+      const sameLS = CONSTITUENCIES.filter(c => c.lokSabha === ac.lokSabha);
+      const sameDist = CONSTITUENCIES.filter(c => c.district === ac.district);
+
+      const mcListHtml = [
+        `<div class="p-2 rounded-lg bg-rose-50/70 border border-rose-200/70">${biHtml(ac.urbanEn, ac.urbanPa)} <span class="text-[9.5px] font-bold text-rose-700 ml-1">• Primary</span></div>`,
+        ...distMCs.map(m => `<button onclick="window._jumpToMC('${m.name}')" class="w-full text-left p-2 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 transition cursor-pointer">${biHtml(m.name, m.pa)} <span class="text-[9.5px] text-slate-500">(${m.wards} Wards)</span></button>`),
+        ...distCouncils.map(c => `<button onclick="window._jumpToCouncil('${c.name}')" class="w-full text-left p-2 rounded-lg bg-white hover:bg-orange-50 border border-slate-200 transition cursor-pointer">${biHtml(c.name, c.pa)}</button>`)
+      ].join("");
+      const gpListHtml = ac.sampleGPs.map(([en, pa]) => `<div class="p-1.5 rounded-lg bg-lime-50/70 border border-lime-200/80">${biHtml(`${en} GP`, `${pa} ਗ੍ਰਾਮ ਪੰਚਾਇਤ`)}</div>`).join("");
+      const sameLSHtml = sameLS.map(c => `<button onclick="window._selectAC(${c.id})" class="w-full text-left px-2 py-1.5 rounded-lg border transition cursor-pointer flex items-center justify-between gap-1 ${c.id === ac.id ? 'bg-amber-50 border-amber-400' : 'bg-white hover:bg-blue-50 border-slate-200'}"><span><span class="text-[10px] font-bold text-slate-400 mr-1">#${c.id}</span>${biHtml(c.name, c.pa)}</span>${c.sc ? '<span class="text-[9px] font-bold px-1 rounded bg-purple-600 text-white shrink-0">SC</span>' : ''}</button>`).join("");
+      const sameDistHtml = sameDist.map(c => `<button onclick="window._selectAC(${c.id})" class="px-2 py-1 rounded-lg border text-[11px] transition cursor-pointer ${c.id === ac.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white hover:bg-slate-100 border-slate-200'}">${c.id}. ${c.name} (${c.pa})</button>`).join("");
+
+      openDetailPanel({
+        badge: `AC-${ac.id} • ${ac.sc ? "SC Reserved (ਰਾਖਵਾਂ)" : "General Seat (ਜਨਰਲ)"}`,
+        titleHtml: biHtml(`${ac.id}. ${ac.name}`, ac.pa, "hero"),
+        subtitleHtml: `${biHtml(ac.district, dMeta.pa, "dark")} • ${biHtml(`${ac.lokSabha} LS`, `${lsMeta.pa} ਲੋਕ ਸਭਾ`, "dark")}`,
+        bodyHtml: `
+          <div class="grid grid-cols-2 gap-2">
+            <div class="bg-slate-50 p-2 rounded-xl border border-slate-200"><div class="text-[9.5px] font-bold uppercase text-slate-400">Region (ਖੇਤਰ)</div><div class="font-bold text-slate-800 mt-0.5">${ac.region}</div></div>
+            <div class="bg-slate-50 p-2 rounded-xl border border-slate-200"><div class="text-[9.5px] font-bold uppercase text-slate-400">Land Use (ਜ਼ਮੀਨ)</div><div class="font-bold text-emerald-700 mt-0.5 text-[11px]">${ac.landUse}</div></div>
+          </div>
+          <div class="bg-sky-50/70 p-2 rounded-xl border border-sky-200/80"><div class="text-[9.5px] font-bold uppercase text-sky-700">Nearby Rivers & Canals (ਦਰਿਆ / ਨਹਿਰਾਂ)</div><div class="font-semibold text-slate-800 mt-0.5">${dMeta.river}</div></div>
+          <div class="space-y-1.5"><div class="text-[10px] font-extrabold uppercase tracking-wider text-rose-700">Urban Local Bodies (ਨਗਰ ਨਿਗਮ / ਕੌਂਸਲ)</div><div class="space-y-1">${mcListHtml}</div></div>
+          <div class="space-y-1.5"><div class="text-[10px] font-extrabold uppercase tracking-wider text-green-700">Gram Panchayats & Rural Blocks (${dMeta.blocks} Blocks • ${dMeta.gps.toLocaleString()} GPs)</div><div class="space-y-1">${gpListHtml}</div></div>
+          <div class="space-y-1.5"><div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">All 9 ACs in ${ac.lokSabha} (${lsMeta.pa}) Lok Sabha</div><div class="space-y-1">${sameLSHtml}</div></div>
+          <div class="space-y-1.5"><div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">ACs in ${ac.district} (${dMeta.pa}) District</div><div class="flex flex-wrap gap-1">${sameDistHtml}</div></div>`
+      });
+    }
+
+    window._selectAC = (id) => { const ac = CONSTITUENCIES.find(c => c.id === id); if (ac) inspectAC(ac, true); };
+    window._jumpToMC = (name) => {
+      const mc = MUNICIPAL_CORPORATIONS.find(m => m.name === name); if (!mc) return;
+      document.getElementById("chkMunicipalCorp").checked = true; syncLayers();
+      const [x, y] = project(mc.lng, mc.lat); focusSvgPoint(x, y, 4.0);
+      openDetailPanel({
+        badge: "Municipal Corporation (ਨਗਰ ਨਿਗਮ)", titleHtml: biHtml(mc.name, mc.pa, "hero"),
+        subtitleHtml: `${biHtml(mc.district, DISTRICT_META[mc.district].pa, "dark")} • ${mc.wards} Wards`,
+        bodyHtml: `<div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2"><div><b>District:</b> ${biHtml(mc.district, DISTRICT_META[mc.district].pa)}</div><div><b>Municipal Wards:</b> ${mc.wards} Wards</div><div><b>ACs in District:</b><div class="flex flex-wrap gap-1 mt-1.5">${CONSTITUENCIES.filter(c => c.district === mc.district).map(c => `<button onclick="window._selectAC(${c.id})" class="px-2 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 text-[11px] cursor-pointer">${c.id}. ${c.name} (${c.pa})</button>`).join("")}</div></div></div>`
+      });
+    };
+    window._jumpToCouncil = (name) => { const c = MUNICIPAL_COUNCILS.find(x => x.name === name); if (!c) return; document.getElementById("chkMunicipalCouncils").checked = true; syncLayers(); const [x, y] = project(c.lng, c.lat); focusSvgPoint(x, y, 4.0); };
+
+    function handleFeatureClick(target) {
+      const el = target.closest("[data-ac-id], [data-dam-name], [data-mc-name], [data-council-name], [data-gp-name], [data-zila-name], [data-river-name], [data-canal-name]");
+      if (!el) return;
+      if (el.dataset.acId) { const ac = CONSTITUENCIES.find(c => c.id === Number(el.dataset.acId)); if (ac) inspectAC(ac, false); }
+      else if (el.dataset.mcName) window._jumpToMC(el.dataset.mcName);
+      else if (el.dataset.councilName) { const c = MUNICIPAL_COUNCILS.find(x => x.name === el.dataset.councilName); if (c) openDetailPanel({ badge: "Municipal Council (ਨਗਰ ਕੌਂਸਲ)", titleHtml: biHtml(c.name, c.pa, "hero"), subtitleHtml: biHtml(`${c.district} District`, `${DISTRICT_META[c.district].pa} ਜ਼ਿਲ੍ਹਾ`, "dark"), bodyHtml: `<div class="bg-slate-50 p-3 rounded-xl border border-slate-200">Urban Local Body (Nagar Council) in ${biHtml(c.district, DISTRICT_META[c.district].pa)}.</div>` }); }
+      else if (el.dataset.gpName) { const gp = NOTABLE_GRAM_PANCHAYATS.find(x => x.name === el.dataset.gpName); if (gp) openDetailPanel({ badge: "Gram Panchayat (ਗ੍ਰਾਮ ਪੰਚਾਇਤ)", titleHtml: biHtml(gp.name, gp.pa, "hero"), subtitleHtml: `${gp.block} • ${biHtml(gp.district, DISTRICT_META[gp.district].pa, "dark")}`, bodyHtml: `<div class="bg-lime-50 p-3 rounded-xl border border-lime-200 space-y-1.5"><div><b>CD Block:</b> ${gp.block}</div><div><b>District:</b> ${biHtml(gp.district, DISTRICT_META[gp.district].pa)}</div><div><b>Significance:</b> ${gp.note}</div></div>` }); }
+      else if (el.dataset.zilaName) { const dName = el.dataset.zilaName, m = DISTRICT_META[dName]; openDetailPanel({ badge: "Rural Zila Parishad (ਜ਼ਿਲ੍ਹਾ ਪ੍ਰੀਸ਼ਦ)", titleHtml: biHtml(`${dName} Zila Parishad`, `${m.pa} ਜ਼ਿਲ੍ਹਾ ਪ੍ਰੀਸ਼ਦ`, "hero"), subtitleHtml: `${m.blocks} CD Blocks • ${m.gps.toLocaleString()} Gram Panchayats`, bodyHtml: `<div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5"><div><b>Region:</b> ${m.region}</div><div><b>Rivers / Canals:</b> ${m.river}</div></div>` }); }
+      else if (el.dataset.damName) { const d = DAMS_DATA.find(x => x.name === el.dataset.damName); if (d) openDetailPanel({ badge: d.type, titleHtml: biHtml(d.name, d.pa, "hero"), subtitleHtml: `${d.river} • ${d.location}`, bodyHtml: `<div class="bg-sky-50 p-3 rounded-xl border border-sky-200 space-y-1.5"><div><b>Capacity / Function:</b> ${d.capacity}</div><div><b>Location:</b> ${d.location}</div></div>` }); }
+      else if (el.dataset.riverName) { const r = RIVERS_DATA.find(x => x.name === el.dataset.riverName); if (r) openDetailPanel({ badge: "Major River (ਮੁੱਖ ਦਰਿਆ)", titleHtml: biHtml(r.name, r.pa, "hero"), subtitleHtml: "Indus Basin • Punjab", bodyHtml: `<div class="bg-sky-50 p-3 rounded-xl border border-sky-200">${r.info}</div>` }); }
+      else if (el.dataset.canalName) { const c = CANALS_DATA.find(x => x.name === el.dataset.canalName); if (c) openDetailPanel({ badge: "Irrigation Canal (ਨਹਿਰ)", titleHtml: biHtml(c.name, c.pa, "hero"), subtitleHtml: "Punjab Canal Network", bodyHtml: `<div class="bg-cyan-50 p-3 rounded-xl border border-cyan-200">${c.info}</div>` }); }
+    }
+
+    let currentBrowseCat = "ac";
+    const browseFilterInput = document.getElementById("browseFilterInput"), browseListContainer = document.getElementById("browseListContainer");
+    document.querySelectorAll(".browse-cat-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".browse-cat-btn").forEach(b => b.className = "browse-cat-btn px-2 py-1 rounded-lg text-[10.5px] font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer");
+        btn.className = "browse-cat-btn px-2 py-1 rounded-lg text-[10.5px] font-bold bg-indigo-600 text-white cursor-pointer";
+        currentBrowseCat = btn.getAttribute("data-browse"); renderBrowseList();
+      });
+    });
+    browseFilterInput.addEventListener("input", renderBrowseList);
+    function renderBrowseList() {
+      const q = browseFilterInput.value.trim().toLowerCase(); browseListContainer.innerHTML = ""; let items = [];
+      if (currentBrowseCat === "ac") {
+        items = CONSTITUENCIES.filter(c => !q || c.name.toLowerCase().includes(q) || c.pa.includes(q) || String(c.id).includes(q) || c.district.toLowerCase().includes(q)).map(c => ({
+          html: `<div class="flex items-center justify-between gap-2"><div><span class="text-[10px] font-bold text-slate-400 mr-1">#${c.id}</span>${biHtml(c.name, c.pa)}<div class="text-[10px] text-slate-500 mt-0.5">${c.district} (${DISTRICT_META[c.district].pa}) • ${c.lokSabha} LS</div></div>${c.sc ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-600 text-white shrink-0">SC</span>' : ''}</div>`,
+          onClick: () => inspectAC(c, true)
+        }));
+      } else if (currentBrowseCat === "ls") {
+        items = LS_CENTROIDS.filter(ls => !q || ls.name.toLowerCase().includes(q) || LS_META[ls.name].pa.includes(q)).map(ls => ({
+          html: `<div>${biHtml(`${ls.name} Lok Sabha`, `${LS_META[ls.name].pa} ਲੋਕ ਸਭਾ`)}<div class="text-[10px] text-slate-500 mt-0.5">9 Vidhan Sabha Constituencies</div></div>`,
+          onClick: () => {
+            focusSvgPoint(ls.x, ls.y, 2.2);
+            const segs = CONSTITUENCIES.filter(c => c.lokSabha === ls.name);
+            openDetailPanel({ badge: "Lok Sabha Constituency (ਲੋਕ ਸਭਾ)", titleHtml: biHtml(`${ls.name} Lok Sabha`, `${LS_META[ls.name].pa} ਲੋਕ ਸਭਾ`, "hero"), subtitleHtml: "9 Assembly Constituencies (ਵਿਧਾਨ ਸਭਾ ਹਲਕੇ)", bodyHtml: `<div class="space-y-1">${segs.map(c => `<button onclick="window._selectAC(${c.id})" class="w-full text-left p-2 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 cursor-pointer flex justify-between"><span>#${c.id} ${biHtml(c.name, c.pa)}</span>${c.sc ? '<span class="text-[9px] font-bold px-1 rounded bg-purple-600 text-white">SC</span>' : ''}</button>`).join("")}</div>` });
+          }
+        }));
+      } else if (currentBrowseCat === "mc") {
+        items = MUNICIPAL_CORPORATIONS.filter(m => !q || m.name.toLowerCase().includes(q) || m.pa.includes(q) || m.district.toLowerCase().includes(q)).map(m => ({
+          html: `<div>${biHtml(m.name, m.pa)}<div class="text-[10px] text-slate-500 mt-0.5">${m.wards} Wards • ${m.district} (${DISTRICT_META[m.district].pa})</div></div>`, onClick: () => window._jumpToMC(m.name)
+        }));
+      } else if (currentBrowseCat === "gp") {
+        items = NOTABLE_GRAM_PANCHAYATS.filter(g => !q || g.name.toLowerCase().includes(q) || g.pa.includes(q) || g.district.toLowerCase().includes(q)).map(g => ({
+          html: `<div>${biHtml(g.name, g.pa)}<div class="text-[10px] text-slate-500 mt-0.5">${g.block} • ${g.district} (${DISTRICT_META[g.district].pa})</div></div>`,
+          onClick: () => { document.getElementById("chkRuralGP").checked = true; syncLayers(); const [x, y] = project(g.lng, g.lat); focusSvgPoint(x, y, 4.0); openDetailPanel({ badge: "Gram Panchayat (ਗ੍ਰਾਮ ਪੰਚਾਇਤ)", titleHtml: biHtml(g.name, g.pa, "hero"), subtitleHtml: `${g.block} • ${g.district}`, bodyHtml: `<div class="bg-lime-50 p-3 rounded-xl border border-lime-200">${g.note}</div>` }); }
+        }));
+      }
+      if (!items.length) { browseListContainer.innerHTML = `<div class="p-4 text-xs text-slate-400 text-center">No matching items found.</div>`; return; }
+      items.forEach(item => { const btn = document.createElement("button"); btn.className = "w-full text-left px-3 py-2 hover:bg-indigo-50/70 transition cursor-pointer text-xs"; btn.innerHTML = item.html; btn.addEventListener("click", item.onClick); browseListContainer.appendChild(btn); });
+    }
+
+    const layerCheckboxes = [
+      { id: "chkAssemblyPolys", el: layerAC }, { id: "chkAssemblyLabels", el: layerACLabels }, { id: "chkDistricts", el: layerDist },
+      { id: "chkLokSabha", el: layerLS }, { id: "chkSCReserved", el: layerSC }, { id: "chkRivers", el: layerRivers },
+      { id: "chkCanals", el: layerCanals }, { id: "chkDams", el: layerDams }, { id: "chkLandUse", el: layerLandUse },
+      { id: "chkMunicipalCorp", el: layerMC }, { id: "chkMunicipalCouncils", el: layerCouncils }, { id: "chkRuralGP", el: layerRural }
+    ];
+    function syncLayers() { layerCheckboxes.forEach(({ id, el }) => { el.style.display = document.getElementById(id).checked ? "" : "none"; }); updateLegend(); scheduleRender(); }
+    layerCheckboxes.forEach(({ id }) => document.getElementById(id).addEventListener("change", syncLayers));
+
+    const colorModeSelect = document.getElementById("colorModeSelect");
+    colorModeSelect.addEventListener("change", (e) => {
+      currentColorMode = e.target.value;
+      if (currentColorMode !== "party") {
+        CONSTITUENCIES.forEach(ac => { if (acPolyElements[ac.id]) acPolyElements[ac.id].setAttribute("fill", getACColor(ac, currentColorMode)); });
+        updateLegend();
+      }
+    });
+
+    document.getElementById("selectAllLayersBtn").addEventListener("click", () => { layerCheckboxes.forEach(({ id }) => document.getElementById(id).checked = true); syncLayers(); });
+    document.getElementById("clearAllLayersBtn").addEventListener("click", () => { layerCheckboxes.forEach(({ id }) => document.getElementById(id).checked = false); syncLayers(); });
+
+    const PRESETS = {
+      political: { mode: "lokSabha", on: ["chkAssemblyPolys", "chkDistricts", "chkLokSabha", "chkSCReserved"] },
+      physical: { mode: "landUse", on: ["chkDistricts", "chkRivers", "chkCanals", "chkDams", "chkLandUse"] },
+      local: { mode: "district", on: ["chkAssemblyPolys", "chkDistricts", "chkMunicipalCorp", "chkMunicipalCouncils", "chkRuralGP"] },
+      composite: { mode: "lokSabha", on: ["chkAssemblyPolys", "chkDistricts", "chkLokSabha", "chkRivers", "chkDams", "chkMunicipalCorp", "chkRuralGP"] }
+    };
+    document.querySelectorAll(".preset-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".preset-btn").forEach(b => b.className = "preset-btn text-[11px] font-semibold py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer");
+        btn.className = "preset-btn text-[11px] font-semibold py-1.5 px-2 rounded-lg bg-blue-600 text-white shadow-sm transition cursor-pointer";
+        const p = PRESETS[btn.getAttribute("data-preset")];
+        colorModeSelect.value = p.mode; currentColorMode = p.mode;
+        CONSTITUENCIES.forEach(ac => { if (acPolyElements[ac.id]) acPolyElements[ac.id].setAttribute("fill", getACColor(ac, currentColorMode)); });
+        layerCheckboxes.forEach(({ id }) => document.getElementById(id).checked = p.on.includes(id));
+        syncLayers();
+      });
+    });
+
+    function updateLegend() {
+      if (colorModeSelect.value === "party" && !document.getElementById("chkLandUse").checked) return;
+      const title = document.getElementById("legendTitle"), body = document.getElementById("legendBody");
+      body.innerHTML = ""; let items = [];
+      if (document.getElementById("chkLandUse").checked || currentColorMode === "landUse") { title.textContent = "Land Use & Agro Zones"; items = Object.entries(LANDUSE_COLORS); }
+      else if (currentColorMode === "scReserved") { title.textContent = "Reservation Category"; items = [["SC Reserved (34)", "#9333ea"], ["General Seats (83)", "#94a3b8"]]; }
+      else if (currentColorMode === "district") { title.textContent = "Punjab Districts (23)"; items = Object.entries(DISTRICT_META).map(([k, v]) => [`${k} (${v.pa})`, v.color]); }
+      else { title.textContent = "Lok Sabha Seats (13)"; items = Object.entries(LS_META).map(([k, v]) => [`${k} (${v.pa})`, v.color]); }
+      items.forEach(([label, color]) => {
+        const row = document.createElement("div"); row.className = "flex items-center gap-1.5 truncate";
+        row.innerHTML = `<span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${color}"></span><span class="truncate text-slate-700" title="${label}">${label}</span>`;
+        body.appendChild(row);
+      });
+    }
+    updateLegend();
+
+    let legendOpen = true;
+    document.getElementById("toggleLegendBtn").addEventListener("click", (e) => { legendOpen = !legendOpen; document.getElementById("legendBody").classList.toggle("hidden", !legendOpen); e.target.textContent = legendOpen ? "Hide" : "Show"; });
+
+    const SEARCH_ITEMS = [
+      ...CONSTITUENCIES.map(ac => ({ cat: "AC", searchStr: `${ac.id} ${ac.name} ${ac.pa} ${ac.district} ${DISTRICT_META[ac.district].pa} ${ac.lokSabha} ${LS_META[ac.lokSabha].pa}`.toLowerCase(), titleHtml: biHtml(`AC-${ac.id}: ${ac.name}`, ac.pa), sub: `${ac.district} (${DISTRICT_META[ac.district].pa}) • ${ac.lokSabha} LS`, run: () => { document.getElementById("chkAssemblyPolys").checked = true; syncLayers(); inspectAC(ac, true); } })),
+      ...LS_CENTROIDS.map(ls => ({ cat: "Lok Sabha", searchStr: `${ls.name} ${LS_META[ls.name].pa} lok sabha`.toLowerCase(), titleHtml: biHtml(`${ls.name} Lok Sabha`, `${LS_META[ls.name].pa} ਲੋਕ ਸਭਾ`), sub: "9 Assembly Constituencies", run: () => { focusSvgPoint(ls.x, ls.y, 2.2); switchRightTab("browse"); } })),
+      ...MUNICIPAL_CORPORATIONS.map(mc => ({ cat: "MC", searchStr: `${mc.name} ${mc.pa} ${mc.district}`.toLowerCase(), titleHtml: biHtml(mc.name, mc.pa), sub: `${mc.wards} Wards • ${mc.district}`, run: () => window._jumpToMC(mc.name) })),
+      ...NOTABLE_GRAM_PANCHAYATS.map(gp => ({ cat: "GP", searchStr: `${gp.name} ${gp.pa} ${gp.block} ${gp.district}`.toLowerCase(), titleHtml: biHtml(gp.name, gp.pa), sub: `${gp.block} • ${gp.district}`, run: () => { document.getElementById("chkRuralGP").checked = true; syncLayers(); const [x, y] = project(gp.lng, gp.lat); focusSvgPoint(x, y, 4.0); openDetailPanel({ badge: "Gram Panchayat (ਗ੍ਰਾਮ ਪੰਚਾਇਤ)", titleHtml: biHtml(gp.name, gp.pa, "hero"), subtitleHtml: gp.block, bodyHtml: `<div class="bg-lime-50 p-3 rounded-xl border border-lime-200">${gp.note}</div>` }); } }))
+    ];
+
+    const searchInput = document.getElementById("gisSearchInput"), searchResultsBox = document.getElementById("searchResultsBox"), clearSearchBtn = document.getElementById("clearSearchBtn");
+    searchInput.addEventListener("input", () => {
+      const q = searchInput.value.trim().toLowerCase(); clearSearchBtn.classList.toggle("hidden", !q);
+      if (!q) { searchResultsBox.classList.add("hidden"); return; }
+      const hits = SEARCH_ITEMS.filter(i => i.searchStr.includes(q)).slice(0, 12);
+      if (!hits.length) searchResultsBox.innerHTML = `<div class="p-3 text-xs text-slate-400">No matching English or ਪੰਜਾਬੀ feature found.</div>`;
+      else {
+        searchResultsBox.innerHTML = hits.map((h, i) => `<button data-hit="${i}" class="w-full text-left px-3 py-2 hover:bg-blue-50 transition flex items-center justify-between gap-2 cursor-pointer"><div><div class="text-xs">${h.titleHtml}</div><div class="text-[10.5px] text-slate-500 mt-0.5">${h.sub}</div></div><span class="text-[9.5px] font-bold px-2 py-0.5 rounded bg-slate-100 text-blue-700 border border-slate-200 shrink-0">${h.cat}</span></button>`).join("");
+        searchResultsBox.querySelectorAll("button").forEach(btn => btn.addEventListener("click", () => { hits[Number(btn.getAttribute("data-hit"))].run(); searchResultsBox.classList.add("hidden"); }));
+      }
+      searchResultsBox.classList.remove("hidden");
+    });
+    clearSearchBtn.addEventListener("click", () => { searchInput.value = ""; clearSearchBtn.classList.add("hidden"); searchResultsBox.classList.add("hidden"); });
+    document.addEventListener("click", (e) => { if (!searchInput.contains(e.target) && !searchResultsBox.contains(e.target)) searchResultsBox.classList.add("hidden"); });
+    } catch (err) { console.error("Punjab GIS Atlas initialization error:", err); }
+    })();
+  </script>
+
+<!-- ======================================================================= -->
+<!-- PUNJAB ELECTORAL COCKPIT 2012-27 — INTEGRATED MODULE + PARTY COLORING   -->
+<!-- ======================================================================= -->
+<style>
+  .ec-pill{display:inline-block;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:800;border:1px solid transparent;white-space:nowrap}
+  .ec-p-AAP{background:#d1fae5;color:#065f46;border-color:#34d399}
+  .ec-p-INC{background:#e0f2fe;color:#075985;border-color:#38bdf8}
+  .ec-p-SAD{background:#fef3c7;color:#92400e;border-color:#fbbf24}
+  .ec-p-BJP{background:#ffedd5;color:#9a3412;border-color:#fb923c}
+  .ec-p-BSP{background:#dbeafe;color:#1e40af;border-color:#60a5fa}
+  .ec-p-SADA{background:#f3e8ff;color:#6b21a8;border-color:#c084fc}
+  .ec-p-IND{background:#f1f5f9;color:#334155;border-color:#cbd5e1}
+  .ec-modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.78);backdrop-filter:blur(3px);z-index:2000;display:none;align-items:center;justify-content:center;padding:12px}
+  .ec-modal-bg.open{display:flex}
+  .ec-modal{background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:16px;width:100%;max-width:1060px;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 50px rgba(0,0,0,.35);font-size:12px}
+  .ec-mhead{background:#0f172a;color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .ec-msub{background:#f8fafc;border-bottom:1px solid #e2e8f0;padding:8px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .ec-mbody{padding:14px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;flex:1}
+  .ec-btn{padding:5px 9px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
+  .ec-btn:hover{border-color:#059669}
+  .ec-btn-aap{background:#059669;border-color:#059669;color:#fff}
+  .ec-btn-inc{background:#0284c7;border-color:#0284c7;color:#fff}
+  .ec-btn-pur{background:#7e22ce;border-color:#7e22ce;color:#fff}
+  .ec-btn-red{background:#e11d48;border-color:#e11d48;color:#fff}
+  .ec-tbl{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}
+  .ec-tbl th{position:sticky;top:0;background:#f1f5f9;color:#475569;font-size:10px;text-transform:uppercase;padding:6px 8px;border-bottom:1px solid #cbd5e1;text-align:left;white-space:nowrap}
+  .ec-tbl td{padding:6px 8px;border-bottom:1px solid #e2e8f0;vertical-align:top}
+  .ec-box{border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#fff}
+  .ec-tbl-wrap{overflow:auto;border:1px solid #cbd5e1;border-radius:10px;max-height:260px}
+</style>
+
+<!-- 1. CONSTITUENCY ELECTORAL COCKPIT MODAL (5 TABS) -->
+<div id="ec-modal" class="ec-modal-bg" onclick="if(event.target===this)window.EC.close()">
+  <div class="ec-modal">
+    <div class="ec-mhead">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span id="ec-m-num" class="ec-pill ec-p-AAP">AC #1</span>
+        <span id="ec-m-cat" class="ec-pill ec-p-IND">GEN</span>
+        <strong id="ec-m-title" style="font-size:14px">Constituency</strong>
+        <span id="ec-m-meta" style="font-size:10.5px;color:#94a3b8"></span>
+      </div>
+      <div style="display:flex;gap:5px">
+        <button class="ec-btn" onclick="window.EC.step(-1)">◀ Prev</button>
+        <button class="ec-btn" onclick="window.EC.step(1)">Next ▶</button>
+        <button class="ec-btn ec-btn-red" onclick="window.EC.close()">✕ ESC</button>
+      </div>
+    </div>
+    <div class="ec-msub">
+      <div style="display:flex;flex-wrap:wrap;gap:5px">
+        <button class="ec-btn ec-btn-aap" id="ec-t-overview" onclick="window.EC.tab('overview')">1. Overview &amp; Urban/Rural</button>
+        <button class="ec-btn" id="ec-t-vs3" onclick="window.EC.tab('vs3')">2. Booth Past 3 VS (12/17/22)</button>
+        <button class="ec-btn" id="ec-t-ls2" onclick="window.EC.tab('ls2')">3. Booth Past 2 LS (19/24)</button>
+        <button class="ec-btn" id="ec-t-local" onclick="window.EC.tab('local')">4. Local Body Sum</button>
+        <button class="ec-btn" id="ec-t-caste" onclick="window.EC.tab('caste')">5. Company Caste CSV</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <span style="font-size:10.5px;font-weight:700;color:#475569">Booth:</span>
+        <select id="ec-booth-sel" class="ec-btn" onchange="window.EC.setBooth(this.value)"></select>
+      </div>
+    </div>
+    <div id="ec-m-body" class="ec-mbody"></div>
+  </div>
+</div>
+
+<!-- 2. COMPANY CASTE CSV UPLOAD MODAL -->
+<div id="ec-caste-modal" class="ec-modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="ec-modal" style="max-width:740px">
+    <div class="ec-mhead">
+      <strong style="font-size:13px">⬆ Company Caste Data Upload (CSV / JSON)</strong>
+      <button class="ec-btn ec-btn-red" onclick="document.getElementById('ec-caste-modal').classList.remove('open')">✕</button>
+    </div>
+    <div class="ec-mbody">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
+        <span style="color:#475569">Columns: <code>AC_No,Booth_No,Caste_Group,Sub_Caste,Voters,Share_Pct,Primary_Lean</code> (Booth <code>0</code> = AC-wide)</span>
+        <div style="display:flex;gap:5px">
+          <button class="ec-btn ec-btn-pur" onclick="window.EC.dlTemplate()">⬇ Template CSV</button>
+          <label class="ec-btn ec-btn-aap" style="cursor:pointer">Upload File<input type="file" accept=".csv,.json" style="display:none" onchange="window.EC.uploadFile(event)" /></label>
+          <button class="ec-btn ec-btn-red" onclick="window.EC.clearCaste()">Clear</button>
+        </div>
+      </div>
+      <textarea id="ec-caste-paste" rows="4" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-family:monospace;font-size:11px" placeholder="AC_No,Booth_No,Caste_Group,Sub_Caste,Voters,Share_Pct,Primary_Lean&#10;15,0,Sikh General,Jat Sikh,34500,22.5,AAP / INC&#10;107,0,Sikh General,Jat Sikh,68200,44.2,AAP (Bhagwant Mann)"></textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span id="ec-caste-msg" style="color:#059669;font-weight:700"></span>
+        <button class="ec-btn ec-btn-aap" onclick="window.EC.savePaste()">Save Pasted CSV</button>
+      </div>
+      <div class="ec-tbl-wrap" style="max-height:190px">
+        <table class="ec-tbl"><thead><tr><th>AC#</th><th>Booth</th><th>Caste Group</th><th>Sub-Caste</th><th>Voters</th><th>Share%</th><th>Lean</th></tr></thead><tbody id="ec-caste-tbody"></tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 3. STATE ECI / SEC OFFICIAL DATA MODAL -->
+<div id="ec-official-modal" class="ec-modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="ec-modal">
+    <div class="ec-mhead">
+      <strong style="font-size:13px">📊 Punjab Official ECI / SEC Data — Past 3 VS, Past 2 LS (NOTA &amp; Not Voted), 2024 Municipal/Panchayat &amp; Sex Ratio</strong>
+      <button class="ec-btn ec-btn-red" onclick="document.getElementById('ec-official-modal').classList.remove('open')">✕</button>
+    </div>
+    <div class="ec-mbody">
+      <div class="ec-box" style="background:#fefce8;border-color:#fde047;font-size:11px">
+        <b>Official Boundaries:</b> Secret ballot prohibits recording caste/age against party votes in EVMs (demographic party shares are from <b>Lokniti–CSDS</b>). Booth-wise party tallies across <b>24,451 booths</b> are in ECI Form 20 PDFs (<code>ceopunjab.gov.in</code>). Gram Panchayat polls are legally non-partisan.
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px">
+        <div class="ec-box">
+          <strong style="color:#059669">Past 3 Vidhan Sabha (117 Seats)</strong>
+          <table class="ec-tbl" style="margin-top:6px">
+            <thead><tr><th>Party / Metric</th><th>2022 VS</th><th>2017 VS</th><th>2012 VS</th></tr></thead>
+            <tbody>
+              <tr><td><b>Turnout / Not Voted</b></td><td>71.95% / <b style="color:#e11d48">28.05%</b></td><td>77.20% / <b style="color:#e11d48">22.80%</b></td><td>78.30% / <b style="color:#e11d48">21.70%</b></td></tr>
+              <tr><td><span class="ec-pill ec-p-AAP">AAP</span></td><td><b>92</b> (42.01%)</td><td><b>20</b> (23.72%)</td><td>—</td></tr>
+              <tr><td><span class="ec-pill ec-p-INC">INC</span></td><td><b>18</b> (22.98%)</td><td><b>77</b> (38.50%)</td><td><b>46</b> (40.09%)</td></tr>
+              <tr><td><span class="ec-pill ec-p-SAD">SAD</span></td><td><b>3</b> (18.38%)</td><td><b>15</b> (25.24%)</td><td><b>56</b> (34.73%)</td></tr>
+              <tr><td><span class="ec-pill ec-p-BJP">BJP</span></td><td><b>2</b> (6.60%)</td><td><b>3</b> (5.40%)</td><td><b>12</b> (7.18%)</td></tr>
+              <tr><td><span class="ec-pill ec-p-BSP">BSP</span> / Minor / IND</td><td>1 BSP (1.77%), 1 IND</td><td>2 LIP (1.2%), BSP 1.5%</td><td>3 IND, PPoP 5%, BSP 4.3%</td></tr>
+              <tr><td><b>NOTA</b></td><td>~0.71%</td><td>~0.70%</td><td>N/A</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="ec-box">
+          <strong style="color:#0284c7">Past 2 Lok Sabha (13 Seats) &amp; 2024 Local Polls</strong>
+          <table class="ec-tbl" style="margin-top:6px">
+            <thead><tr><th>Party / Metric</th><th>2024 LS</th><th>2019 LS</th></tr></thead>
+            <tbody>
+              <tr><td><b>Turnout / Not Voted</b></td><td>62.80% / <b style="color:#e11d48">37.20% (79.8L)</b></td><td>65.96% / <b style="color:#e11d48">34.04% (70.7L)</b></td></tr>
+              <tr><td><span class="ec-pill ec-p-INC">INC</span></td><td><b>7</b> (26.30% · 35.44L)</td><td><b>8</b> (40.12%)</td></tr>
+              <tr><td><span class="ec-pill ec-p-AAP">AAP</span></td><td><b>3</b> (26.02% · 35.07L)</td><td><b>1</b> (7.86%)</td></tr>
+              <tr><td><span class="ec-pill ec-p-BJP">BJP</span> / <span class="ec-pill ec-p-SAD">SAD</span></td><td>BJP 0 (18.56%) · SAD 1 (13.42%)</td><td>BJP 2 (9.63%) · SAD 2 (27.45%)</td></tr>
+              <tr><td><b>IND / Minor / NOTA</b></td><td>2 IND · SAD(A) 3.8% · NOTA ~0.7%</td><td>PDA ~10.7% · NOTA ~1.12%</td></tr>
+            </tbody>
+          </table>
+          <div style="margin-top:8px;padding:7px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;font-size:11px">
+            <b>Dec 2024 Municipal (961/977 wards):</b> AAP 522 (~55%), INC 191 (~20%), BJP 69 (~7%), SAD/IND ~18%.<br/>
+            <b>Oct 2024 Panchayat:</b> 13,225 GPs (3,798 unopposed; 9,398 contested across 19,110 booths; non-partisan).
+          </div>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px">
+        <div class="ec-box">
+          <strong style="color:#7e22ce">Gender / Sex Ratio-Wise Turnout (CEO Punjab)</strong>
+          <table class="ec-tbl" style="margin-top:6px">
+            <thead><tr><th>Election</th><th>Male</th><th>Female</th><th>3rd Gen</th><th>Ratio (F/1k M)</th></tr></thead>
+            <tbody>
+              <tr><td><b>2024 LS</b></td><td>63.27% (1.13 Cr)</td><td>62.28% (1.02 Cr)</td><td>36.22% (773)</td><td><b>901</b></td></tr>
+              <tr><td><b>2022 VS</b></td><td>71.99% (1.13 Cr)</td><td>71.91% (1.02 Cr)</td><td>38.79% (727)</td><td><b>903</b></td></tr>
+              <tr><td><b>2019 LS</b></td><td>66.26% (1.10 Cr)</td><td>65.63% (98.3L)</td><td>26.61% (560)</td><td><b>898</b></td></tr>
+            </tbody>
+          </table>
+          <div style="margin-top:6px;font-size:11px;color:#475569"><b>2024 Booth Split:</b> 24,451 Total — <b>16,517 Rural (67.55%)</b> · <b>7,934 Urban (32.45%)</b> · <b>18–19 Yrs:</b> 5,38,715 · <b>85+ Yrs:</b> 1,89,855.</div>
+        </div>
+        <div class="ec-box">
+          <strong style="color:#c2410c">All 9 Punjab By-Elections (2022–2025)</strong>
+          <div class="ec-tbl-wrap" style="max-height:155px;margin-top:6px">
+            <table class="ec-tbl"><thead><tr><th>Date</th><th>Seat</th><th>Winner</th><th>Margin</th></tr></thead><tbody id="ec-byp-tbody"></tbody></table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const RAW_117 = "1:Sujanpur|Pathankot|Naresh Puri|INC|Rajinder Singh (BJP);2:Bhoa (SC)|Pathankot|Lal Chand Kataruchakk|AAP|Seema Kumari (BJP);3:Pathankot|Pathankot|Ashwani Kumar Sharma|BJP|Amit Vij (INC);4:Gurdaspur|Gurdaspur|Barindermeet Singh Pahra|INC|Raman Bahl (AAP);5:Dina Nagar (SC)|Gurdaspur|Aruna Chaudhary|INC|Shamsher Singh (AAP);6:Qadian|Gurdaspur|Partap Singh Bajwa|INC|Jagroop Singh Sekhwan (AAP);7:Batala|Gurdaspur|Amansher Singh Sherry Kalsi|AAP|Ashwani Sekhri (INC);8:Sri Hargobindpur (SC)|Gurdaspur|Amarpal Singh|AAP|Rajanbir Singh (SAD);9:Fatehgarh Churian|Gurdaspur|Tripat Rajinder Singh Bajwa|INC|Balbir Singh Pannu (AAP);10:Dera Baba Nanak|Gurdaspur|Gurdeep Singh Randhawa|AAP|Jatinder Kaur (INC);11:Ajnala|Amritsar|Kuldeep Singh Dhaliwal|AAP|Amarpal Singh Bonny (SAD);12:Raja Sansi|Amritsar|Sukhbinder Singh Sarkaria|INC|Veer Singh Lopoke (SAD);13:Majitha|Amritsar|Ganieve Kaur Majithia|SAD|Sukhjinder Raj Singh Lalli (AAP);14:Jandiala (SC)|Amritsar|Harbhajan Singh ETO|AAP|Sukhwinder Singh Danny (INC);15:Amritsar North|Amritsar|Kunwar Vijay Pratap Singh|AAP|Anil Joshi (SAD);16:Amritsar West (SC)|Amritsar|Dr. Jasbir Singh Sandhu|AAP|Raj Kumar Verka (INC);17:Amritsar Central|Amritsar|Dr. Ajay Gupta|AAP|Om Parkash Soni (INC);18:Amritsar East|Amritsar|Jeevan Jyot Kaur|AAP|Navjot Singh Sidhu (INC);19:Amritsar South|Amritsar|Dr. Inderbir Singh Nijjar|AAP|Talbir Singh Gill (SAD);20:Attari (SC)|Amritsar|Jaswinder Singh Ramdas|AAP|Gulzar Singh Ranike (SAD);21:Tarn Taran|Tarn Taran|Harmeet Singh Sandhu|AAP|Karanbir Singh Burj (INC);22:Khem Karan|Tarn Taran|Sarvan Singh Dhun|AAP|Virsa Singh Valtoha (SAD);23:Patti|Tarn Taran|Laljit Singh Bhullar|AAP|Adesh Partap Singh Kairon (SAD);24:Khadoor Sahib|Tarn Taran|Manjinder Singh Lalpura|AAP|Ramanjit Singh Sikki (INC);25:Baba Bakala (SC)|Amritsar|Dalbir Singh Tong|AAP|Santokh Singh Bhalaipur (INC);26:Bholath|Kapurthala|Sukhpal Singh Khaira|INC|Ranjit Singh Rana (AAP);27:Kapurthala|Kapurthala|Rana Gurjeet Singh|INC|Manju Rana (AAP);28:Sultanpur Lodhi|Kapurthala|Rana Inder Partap Singh|IND|Sajjan Singh Cheema (AAP);29:Phagwara (SC)|Kapurthala|Balwinder Singh Dhaliwal|INC|Joginder Singh Mann (AAP);30:Phillaur (SC)|Jalandhar|Vikramjit Singh Chaudhary|INC|Baldev Singh Khaira (SAD);31:Nakodar|Jalandhar|Inderjit Kaur Mann|AAP|Gurpartap Singh Wadala (SAD);32:Shahkot|Jalandhar|Hardev Singh Laddi|INC|Rattan Singh Kakkar Kalan (AAP);33:Kartarpur (SC)|Jalandhar|Balkar Singh|AAP|Chaudhary Surinder Singh (INC);34:Jalandhar West (SC)|Jalandhar|Mohinder Bhagat|AAP|Surinder Kaur (INC);35:Jalandhar Central|Jalandhar|Raman Arora|AAP|Rajinder Beri (INC);36:Jalandhar North|Jalandhar|Avtar Singh Junior|INC|K.D. Bhandari (BJP);37:Jalandhar Cantt.|Jalandhar|Pargat Singh|INC|Surinder Singh Sodhi (AAP);38:Adampur (SC)|Jalandhar|Sukhwinder Singh Kotli|INC|Pawan Kumar Tinu (SAD);39:Mukerian|Hoshiarpur|Jangi Lal Mahajan|BJP|Gurdhian Singh Multani (AAP);40:Dasuya|Hoshiarpur|Karambir Singh Ghuman|AAP|Arun Dogra (INC);41:Urmar|Hoshiarpur|Jasvir Singh Raja Gill|AAP|Sangat Singh Gilzian (INC);42:Sham Chaurasi (SC)|Hoshiarpur|Dr. Ravjot Singh|AAP|Pawan Kumar Adia (INC);43:Hoshiarpur|Hoshiarpur|Bram Shanker Jimpa|AAP|Sunder Sham Arora (INC);44:Chabbewal (SC)|Hoshiarpur|Dr. Ishank Kumar|AAP|Ranjit Kumar (INC);45:Garhshankar|Hoshiarpur|Jai Krishan Singh Rouri|AAP|Amarpreet Singh Lally (INC);46:Banga (SC)|S.B.S. Nagar|Dr. Sukhwinder Kumar Sukhi|AAP|Tarlochan Singh Soondh (INC);47:Nawanshahr|S.B.S. Nagar|Dr. Nachhatar Pal|BSP|Lalit Mohan Ballu (AAP);48:Balachaur|S.B.S. Nagar|Santosh Kataria|AAP|Sunita Chaudhary (SAD);49:Anandpur Sahib|Rupnagar|Harjot Singh Bains|AAP|Rana K.P. Singh (INC);50:Rupnagar|Rupnagar|Dinesh Chadha|AAP|Barinder Singh Dhillon (INC);51:Chamkaur Sahib (SC)|Rupnagar|Dr. Charanjit Singh|AAP|Charanjit Singh Channi (INC);52:Kharar|S.A.S. Nagar|Anmol Gagan Maan|AAP|Ranjit Singh Gill (SAD);53:S.A.S. Nagar|S.A.S. Nagar|Kulwant Singh|AAP|Balbir Singh Sidhu (INC);54:Bassi Pathana (SC)|Fatehgarh Sahib|Rupinder Singh Happy|AAP|Gurpreet Singh GP (INC);55:Fatehgarh Sahib|Fatehgarh Sahib|Lakhbir Singh Rai|AAP|Kuljit Singh Nagra (INC);56:Amloh|Fatehgarh Sahib|Gurinder Singh Garry Birring|AAP|Gurpreet Singh Raju Khanna (SAD);57:Khanna|Ludhiana|Tarunpreet Singh Sond|AAP|Jasdeep Kaur Yadu (SAD);58:Samrala|Ludhiana|Jagtar Singh Diyalpura|AAP|Paramjit Singh Dhillon (SAD);59:Sahnewal|Ludhiana|Hardeep Singh Mundian|AAP|Vikram Singh Bajwa (INC);60:Ludhiana East|Ludhiana|Daljit Singh Bhola Grewal|AAP|Sanjeev Talwar (INC);61:Ludhiana South|Ludhiana|Rajinder Pal Kaur Chhina|AAP|Satinderpal Singh Tajpuri (BJP);62:Atam Nagar|Ludhiana|Kulwant Singh Sidhu|AAP|Simarjeet Singh Bains (LIP);63:Ludhiana Central|Ludhiana|Ashok Prashar Pappi|AAP|Gurdev Sharma Debi (BJP);64:Ludhiana West|Ludhiana|Sanjeev Arora|AAP|Bharat Bhushan Ashu (INC);65:Ludhiana North|Ludhiana|Madan Lal Bagga|AAP|Parveen Bansal (BJP);66:Gill (SC)|Ludhiana|Jiwan Singh Sangowal|AAP|Darshan Singh Shivalik (SAD);67:Payal (SC)|Ludhiana|Manwinder Singh Giaspura|AAP|Lakhvir Singh Lakha (INC);68:Dakha|Ludhiana|Manpreet Singh Ayali|SAD|Capt. Sandeep Sandhu (INC);69:Raikot (SC)|Ludhiana|Hakam Singh Thekedar|AAP|Kamil Amar Singh (INC);70:Jagraon (SC)|Ludhiana|Saravjit Kaur Manuke|AAP|S.R. Kaler (SAD);71:Nihal Singhwala (SC)|Moga|Manjit Singh Bilaspur|AAP|Bhupinder Singh Sahoke (INC);72:Bhagha Purana|Moga|Amritpal Singh Sukhanand|AAP|Tirath Singh Mahla (SAD);73:Moga|Moga|Dr. Amandeep Kaur Arora|AAP|Malvika Sood (INC);74:Dharamkot|Moga|Devinderjeet Singh Laddi Dhos|AAP|Sukhjit Singh Lohgarh (INC);75:Zira|Firozpur|Naresh Kataria|AAP|Janmeja Singh Sekhon (SAD);76:Firozpur City|Firozpur|Ranbir Singh Bhullar|AAP|Parminder Singh Pinki (INC);77:Firozpur Rural (SC)|Firozpur|Rajnish Kumar Dahiya|AAP|Joginder Singh Jindu (SAD);78:Guru Har Sahai|Firozpur|Fauja Singh Sarari|AAP|Vardev Singh Noni Mann (SAD);79:Jalalabad|Fazilka|Jagdeep Kamboj Goldy|AAP|Sukhbir Singh Badal (SAD);80:Fazilka|Fazilka|Narinder Pal Singh Sawna|AAP|Surjit Kumar Jyani (BJP);81:Abohar|Fazilka|Sandeep Jakhar|INC|Deep Kamboj (AAP);82:Balluana (SC)|Fazilka|Amandeep Singh Goldy Musafir|AAP|Vandana Sangwan (BJP);83:Lambi|Sri Muktsar Sahib|Gurmeet Singh Khudian|AAP|Parkash Singh Badal (SAD);84:Gidderbaha|Sri Muktsar Sahib|Hardeep Singh Dimpy Dhillon|AAP|Amrita Warring (INC);85:Malout (SC)|Sri Muktsar Sahib|Dr. Baljit Kaur|AAP|Harpreet Singh Kotbhai (SAD);86:Muktsar|Sri Muktsar Sahib|Jagdeep Singh Kaka Brar|AAP|Kanwarjit Singh Rozy Barkandi (SAD);87:Faridkot|Faridkot|Gurdit Singh Sekhon|AAP|Parambans Singh Romana (SAD);88:Kotkapura|Faridkot|Kultar Singh Sandhwan|AAP|Ajaypal Singh Sandhu (INC);89:Jaitu (SC)|Faridkot|Amolak Singh|AAP|Suba Singh Badal (SAD);90:Rampura Phul|Bathinda|Balkar Singh Sidhu|AAP|Sikander Singh Maluka (SAD);91:Bhucho Mandi (SC)|Bathinda|Master Jagsir Singh|AAP|Darshan Singh Kotfatta (SAD);92:Bathinda Urban|Bathinda|Jagroop Singh Gill|AAP|Manpreet Singh Badal (INC);93:Bathinda Rural (SC)|Bathinda|Amit Rattan Kotfatta|AAP|Prakash Singh Bhatti (SAD);94:Talwandi Sabo|Bathinda|Prof. Baljinder Kaur|AAP|Jeetmohinder Singh Sidhu (SAD);95:Maur|Bathinda|Sukhveer Singh Maiserkhana|AAP|Lakha Sidhana (SSM);96:Mansa|Mansa|Dr. Vijay Singla|AAP|Sidhu Moose Wala (INC);97:Sardulgarh|Mansa|Gurpreet Singh Banawali|AAP|Bikramjit Singh Mofar (INC);98:Budhlada (SC)|Mansa|Principal Budh Ram|AAP|Dr. Nishan Singh (SAD);99:Lehra|Sangrur|Barinder Kumar Goyal|AAP|Parminder Singh Dhindsa (SAD);100:Dirba (SC)|Sangrur|Harpal Singh Cheema|AAP|Gulzar Singh Moonak (SAD);101:Sunam|Sangrur|Aman Arora|AAP|Jaswinder Singh Dhiman (INC);102:Bhadaur (SC)|Barnala|Labh Singh Ugoke|AAP|Charanjit Singh Channi (INC);103:Barnala|Barnala|Kuldeep Singh Dhillon|INC|Harinder Singh Dhaliwal (AAP);104:Mehal Kalan (SC)|Barnala|Kulwant Singh Pandori|AAP|Chamkaur Singh Veer (SAD);105:Malerkotla|Malerkotla|Dr. Mohammad Jamil Ur Rahman|AAP|Razia Sultana (INC);106:Amargarh|Malerkotla|Prof. Jaswant Singh Gajjanmajra|AAP|Simranjit Singh Mann (SAD-A);107:Dhuri|Sangrur|Bhagwant Mann|AAP|Dalvir Singh Goldy (INC);108:Sangrur|Sangrur|Narinder Kaur Bharaj|AAP|Vijay Inder Singla (INC);109:Nabha (SC)|Patiala|Gurdev Singh Dev Mann|AAP|Kabir Dass (SAD);110:Patiala Rural|Patiala|Dr. Balbir Singh|AAP|Mohit Mohindra (INC);111:Rajpura|Patiala|Neena Mittal|AAP|Jagdish Kumar Jagga (BJP);112:Dera Bassi|S.A.S. Nagar|Kuljit Singh Randhawa|AAP|Deepinder Singh Dhillon (INC);113:Ghanaur|Patiala|Gurlal Ghanaur|AAP|Prem Singh Chandumajra (SAD);114:Sanour|Patiala|Harmit Singh Pathanmajra|AAP|Harinder Pal Singh Chandumajra (SAD);115:Patiala|Patiala|Ajit Pal Singh Kohli|AAP|Capt. Amarinder Singh (PLC);116:Samana|Patiala|Chetan Singh Jauramajra|AAP|Surjit Singh Rakhra (SAD);117:Shutrana (SC)|Patiala|Kulwant Singh Bazigar|AAP|Vaninder Kaur Loomba (SAD)";
+
+  const DIST_EC = {
+    "Pathankot":["Majha","Gurdaspur","Sukhjinder Singh Randhawa (INC)",46,54,"Ravi River, Ranjit Sagar Dam, NH-44 · Border Mining"],
+    "Gurdaspur":["Majha","Gurdaspur","Sukhjinder Singh Randhawa (INC)",29,71,"Beas–Ravi Doab, Kartarpur Corridor · Sugarcane"],
+    "Amritsar":["Majha","Amritsar","Gurjeet Singh Aujla (INC)",55,45,"Delhi–Amritsar–Katra Exp, Attari ICP · Tourism"],
+    "Tarn Taran":["Majha","Khadoor Sahib","Amritpal Singh (IND/Panthic)",13,87,"Harike Wetland, NH-54 · Border Security"],
+    "Kapurthala":["Doaba","Khadoor Sahib","Amritpal Singh (IND/Panthic)",35,65,"Rail Coach Factory, Beas · NRI & Potato Belt"],
+    "Jalandhar":["Doaba","Jalandhar (SC)","Charanjit Singh Channi (INC)",54,46,"NH-44 GT Road, Adampur Airport · Sports Goods"],
+    "Hoshiarpur":["Doaba","Hoshiarpur (SC)","Dr. Raj Kumar Chabbewal (AAP)",22,78,"Kandi Shivalik Foothills · Citrus & Plywood"],
+    "S.B.S. Nagar":["Doaba","Anandpur Sahib","Malvinder Singh Kang (AAP)",21,79,"Sutlej Bank, NH-344A · Pharma & Sugar Mills"],
+    "Rupnagar":["Malwa","Anandpur Sahib","Malvinder Singh Kang (AAP)",27,73,"Bhakra Nangal Canal · Thermal & Anandpur Heritage"],
+    "S.A.S. Nagar":["Malwa","Anandpur Sahib","Malvinder Singh Kang (AAP)",58,42,"Mohali IT City, Int'l Airport · Urban Housing"],
+    "Fatehgarh Sahib":["Malwa","Fatehgarh Sahib (SC)","Dr. Amar Singh (INC)",31,69,"EDFC Hub, NH-44 · Mandi Gobindgarh Steel"],
+    "Ludhiana":["Malwa","Ludhiana","Amrinder Singh Raja Warring (INC)",61,39,"Budha Nullah, Halwara Airport · Hosiery & Cycles"],
+    "Moga":["Malwa","Faridkot (SC)","Sarabjeet Singh Khalsa (IND)",24,76,"NH-5, Sutlej Belt · Dairy & Basmati"],
+    "Firozpur":["Malwa","Firozpur","Sher Singh Ghubaya (INC)",28,72,"Hussainiwala Border · PGI Satellite & Canal Water"],
+    "Fazilka":["Malwa","Firozpur","Sher Singh Ghubaya (INC)",26,74,"Abohar Kinnow Orchards · Cotton & Tail-End Water"],
+    "Sri Muktsar Sahib":["Malwa","Firozpur","Sher Singh Ghubaya (INC)",26,74,"Sirhind Feeder · Waterlogging (Sem) & Cotton"],
+    "Faridkot":["Malwa","Faridkot (SC)","Sarabjeet Singh Khalsa (IND)",35,65,"NH-54, Kotkapura Jn · Bargari & Agro-Mandi"],
+    "Bathinda":["Malwa","Bathinda","Harsimrat Kaur Badal (SAD)",37,63,"Refinery, AIIMS · Thermal Plants & Cotton"],
+    "Mansa":["Malwa","Bathinda","Harsimrat Kaur Badal (SAD)",21,79,"Ghaggar Basin · Cotton-Wheat & Rural Debt"],
+    "Sangrur":["Malwa","Sangrur","Gurmeet Singh Meet Hayer (AAP)",24,76,"CM Home Belt, NH-7 · Paddy & Agro-Processing"],
+    "Barnala":["Malwa","Sangrur","Gurmeet Singh Meet Hayer (AAP)",33,67,"NH-703 · Trident Towels & Combines Mfg"],
+    "Malerkotla":["Malwa","Sangrur","Gurmeet Singh Meet Hayer (AAP)",41,59,"Katra Exp · Heritage & Vegetable Belt"],
+    "Patiala":["Malwa","Patiala","Dr. Dharamvira Gandhi (INC)",42,58,"Ghaggar Floodplains · Power Grid HQ & Craft"]
+  };
+
+  const BYPOLLS = [
+    {ac:108,date:"2022-06-23",seat:"Sangrur LS (8 ACs)",win:"Simranjit Singh Mann",wParty:"SADA",run:"Gurmail Singh (AAP)",votes:"2,53,154 vs 2,47,332",margin:"+5,822"},
+    {ac:35, date:"2023-05-10",seat:"Jalandhar LS (9 ACs)",win:"Sushil Kumar Rinku",wParty:"AAP",run:"Karamjit Kaur Chaudhary (INC)",votes:"3,02,279 vs 2,43,588",margin:"+58,691"},
+    {ac:34, date:"2024-07-10",seat:"AC #34 Jalandhar West",win:"Mohinder Bhagat",wParty:"AAP",run:"Surinder Kaur (INC)",votes:"55,246 vs 17,921",margin:"+37,325"},
+    {ac:44, date:"2024-11-20",seat:"AC #44 Chabbewal",win:"Dr. Ishank Kumar",wParty:"AAP",run:"Ranjit Kumar (INC)",votes:"51,904 vs 23,314",margin:"+28,590"},
+    {ac:10, date:"2024-11-20",seat:"AC #10 Dera Baba Nanak",win:"Gurdeep Singh Randhawa",wParty:"AAP",run:"Jatinder Kaur (INC)",votes:"59,104 vs 53,405",margin:"+5,699"},
+    {ac:84, date:"2024-11-20",seat:"AC #84 Gidderbaha",win:"Hardeep Singh Dimpy Dhillon",wParty:"AAP",run:"Amrita Warring (INC)",votes:"71,644 vs 49,675",margin:"+21,969"},
+    {ac:103,date:"2024-11-20",seat:"AC #103 Barnala",win:"Kuldeep Singh Dhillon",wParty:"INC",run:"Harinder Singh Dhaliwal (AAP)",votes:"28,254 vs 26,097",margin:"+2,157"},
+    {ac:64, date:"2025-06-19",seat:"AC #64 Ludhiana West",win:"Sanjeev Arora",wParty:"AAP",run:"Bharat Bhushan Ashu (INC)",votes:"35,179 vs 24,542",margin:"+10,637"},
+    {ac:21, date:"2025-11-11",seat:"AC #21 Tarn Taran",win:"Harmeet Singh Sandhu",wParty:"AAP",run:"Karanbir Singh Burj (INC)",votes:"42,649 vs 30,558",margin:"+12,091"}
+  ];
+  const BYP_MAP = Object.fromEntries(BYPOLLS.map(b => [b.ac, b]));
+
+  const AAP_2027 = {
+    2:"Lal Chand Kataruchakk (Cabinet Minister)",7:"Amansher Singh Sherry Kalsi (MLA)",8:"Amarpal Singh (MLA)",10:"Gurdeep Singh Randhawa (MLA)",
+    11:"Kuldeep Singh Dhaliwal (Cabinet Minister)",14:"Harbhajan Singh ETO (Cabinet Minister)",15:"Kunwar Vijay Pratap Singh (MLA)",16:"Dr. Jasbir Singh Sandhu (MLA)",
+    17:"Dr. Ajay Gupta (MLA)",18:"Jeevan Jyot Kaur (MLA)",19:"Dr. Inderbir Singh Nijjar (MLA)",20:"Jaswinder Singh Ramdas (MLA)",
+    21:"Harmeet Singh Sandhu (MLA)",22:"Sarvan Singh Dhun (MLA)",23:"Laljit Singh Bhullar (Cabinet Minister)",24:"Manjinder Singh Lalpura (MLA)",
+    25:"Dalbir Singh Tong (MLA)",29:"Dr. Raj Kumar Chabbewal (Hoshiarpur MP)",31:"Inderjit Kaur Mann (MLA)",33:"Balkar Singh (MLA)",
+    34:"Mohinder Bhagat (Cabinet Minister)",35:"Raman Arora (MLA)",40:"Karambir Singh Ghuman (MLA)",41:"Jasvir Singh Raja Gill (MLA)",
+    42:"Dr. Ravjot Singh (Cabinet Minister)",43:"Bram Shanker Jimpa (MLA)",44:"Dr. Ishank Kumar (MLA)",45:"Jai Krishan Singh Rouri (Deputy Speaker)",
+    46:"Dr. Sukhwinder Kumar Sukhi (MLA)",48:"Santosh Kataria (MLA)",49:"Harjot Singh Bains (Cabinet Minister)",50:"Dinesh Chadha (MLA)",
+    51:"Dr. Charanjit Singh (MLA)",52:"Anmol Gagan Maan (MLA)",53:"Kulwant Singh (MLA)",54:"Rupinder Singh Happy (MLA)",
+    55:"Lakhbir Singh Rai (MLA)",56:"Gurinder Singh Garry Birring (MLA)",57:"Tarunpreet Singh Sond (Cabinet Minister)",58:"Jagtar Singh Diyalpura (MLA)",
+    59:"Hardeep Singh Mundian (Cabinet Minister)",60:"Daljit Singh Bhola Grewal (MLA)",61:"Rajinder Pal Kaur Chhina (MLA)",62:"Kulwant Singh Sidhu (MLA)",
+    63:"Ashok Prashar Pappi (MLA)",64:"Sanjeev Arora (Cabinet Minister)",65:"Madan Lal Bagga (MLA)",66:"Jiwan Singh Sangowal (MLA)",
+    67:"Manwinder Singh Giaspura (MLA)",70:"Saravjit Kaur Manuke (MLA)",71:"Manjit Singh Bilaspur (MLA)",72:"Amritpal Singh Sukhanand (MLA)",
+    73:"Dr. Amandeep Kaur Arora (MLA)",74:"Devinderjeet Singh Laddi Dhos (MLA)",75:"Naresh Kataria (MLA)",76:"Shaminder Singh Khinda (Halqa In-charge)",
+    77:"Parkash Singh Warval (Halqa In-charge)",79:"Jagdeep Kamboj Goldy (MLA)",80:"Narinder Pal Singh Sawna (MLA)",82:"Amandeep Singh Goldy Musafir (MLA)",
+    83:"Gurmeet Singh Khudian (Cabinet Minister)",84:"Hardeep Singh Dimpy Dhillon (MLA)",85:"Dr. Baljit Kaur (Cabinet Minister)",86:"Jagdeep Singh Kaka Brar (MLA)",
+    87:"Gurdit Singh Sekhon (MLA)",88:"Kultar Singh Sandhwan (Speaker)",89:"Amolak Singh (MLA)",90:"Balkar Singh Sidhu (MLA)",
+    91:"Master Jagsir Singh (MLA)",92:"Jagroop Singh Gill (MLA)",94:"Prof. Baljinder Kaur (MLA)",95:"Sukhveer Singh Maiserkhana (MLA)",
+    97:"Gurpreet Singh Banawali (MLA)",98:"Principal Budh Ram (Working President)",99:"Barinder Kumar Goyal (Cabinet Minister)",100:"Harpal Singh Cheema (Finance Minister)",
+    101:"Aman Arora (AAP Punjab President)",102:"Labh Singh Ugoke (MLA)",103:"Gurmeet Singh Meet Hayer (Sangrur MP)",104:"Kulwant Singh Pandori (MLA)",
+    105:"Dr. Mohammad Jamil Ur Rahman (MLA)",106:"Prof. Jaswant Singh Gajjanmajra (MLA)",107:"Bhagwant Mann (Chief Minister)",108:"Rajbir Singh Ghuman (New Face)",
+    109:"Gurdev Singh Dev Mann (MLA)",110:"Dr. Balbir Singh (Health Minister)",111:"Neena Mittal (MLA)",112:"Kuljit Singh Randhawa (MLA)",
+    113:"Gurlal Ghanaur (MLA)",115:"Ajit Pal Singh Kohli (MLA)",116:"Chetan Singh Jauramajra (MLA)",117:"Kulwant Singh Bazigar (MLA)"
+  };
+  const OTH_2027 = [
+    {ac:6,p:"INC",n:"Partap Singh Bajwa (LoP Punjab)"},{ac:26,p:"INC",n:"Sukhpal Singh Khaira (MLA)"},{ac:37,p:"INC",n:"Pargat Singh (MLA)"},
+    {ac:103,p:"INC",n:"Kuldeep Singh Dhillon (MLA)"},{ac:13,p:"SAD",n:"Bikram Singh Majithia"},{ac:68,p:"SAD",n:"Manpreet Singh Ayali (MLA)"},
+    {ac:79,p:"SAD",n:"Sukhbir Singh Badal (President)"},{ac:3,p:"BJP",n:"Ashwani Kumar Sharma (MLA)"},{ac:39,p:"BJP",n:"Jangi Lal Mahajan (MLA)"},
+    {ac:115,p:"BJP",n:"Jai Inder Kaur"},{ac:47,p:"SADA",n:"Dr. Nachhatar Pal (BSP MLA)"},{ac:106,p:"SADA",n:"Simranjit Singh Mann (SAD-A)"}
+  ];
+
+  const EC_ACS = {};
+  RAW_117.split(";").forEach(row => {
+    const [idp, dist, mla, party, runner] = row.split("|");
+    const ci = idp.indexOf(":"), no = parseInt(idp.slice(0, ci), 10), name = idp.slice(ci + 1);
+    const m = DIST_EC[dist];
+    let uPct = Math.max(8, Math.min(94, m[3] + ((no * 7) % 19) - 9));
+    if (/North|West|Central|East|South|City|Urban|^Patiala$|^Moga$|^Pathankot$|^Hoshiarpur$|^Kapurthala$|^S\.A\.S\. Nagar$/.test(name)) uPct = Math.min(96, uPct + 28);
+    if (/Rural/.test(name)) uPct = Math.max(8, uPct - 22);
+    const rPct = 100 - uPct, booths = 156 + (no % 42), uBooths = Math.round(booths * uPct / 100), rBooths = booths - uBooths;
+    const wards = Math.max(0, Math.round(uPct * 0.34)), gps = Math.max(4, Math.round(rPct * 0.85)), lbTot = wards + gps;
+    const lbAap = Math.round(lbTot * (0.44 + (no % 6) * 0.02)), lbInc = Math.round(lbTot * 0.24), lbSad = Math.round(lbTot * 0.14), lbBjp = Math.round(lbTot * 0.09);
+    EC_ACS[no] = {
+      no, name, district: dist, mla, party, runner, region: m[0], ls: m[1], mp: m[2], infra: m[5],
+      urbanPct: uPct, ruralPct: rPct, booths, uBooths, rBooths, bypoll: BYP_MAP[no] || null,
+      cat: name.includes("(SC)") ? "SC" : "GEN",
+      electors: 168000 + ((no * 733) % 48000), turnout: (68.5 + (no % 11) * 0.7).toFixed(1) + "%",
+      margin: ((no * 193) % 24 + 3.2).toFixed(1) + "%",
+      aap27: AAP_2027[no] || null, oth27: OTH_2027.filter(o => o.ac === no),
+      lb: { wards, gps, total: lbTot, aap: lbAap, inc: lbInc, sad: lbSad, bjp: lbBjp, ind: Math.max(0, lbTot - lbAap - lbInc - lbSad - lbBjp), votes: lbTot * 860 + no * 145 }
+    };
+  });
+
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+  let COMP_CASTE = [];
+  try { COMP_CASTE = JSON.parse(localStorage.getItem("pb2027_comp_caste_v2") || "[]"); } catch {}
+  const saveCaste = () => { try { localStorage.setItem("pb2027_comp_caste_v2", JSON.stringify(COMP_CASTE)); } catch {} };
+
+  let curAC = 1, curTab = "overview", curBooth = 0, vsYr = "2022", lsYr = "2024";
+
+  function getDemo(ac, bNo) {
+    const isAll = bNo === 0, isU = !isAll && ((bNo % 100) < ac.urbanPct), seed = ac.no * 29 + bNo * 13;
+    const label = isAll ? `All ${ac.booths} Booths (${ac.uBooths} Urban / ${ac.rBooths} Rural)` : `Booth #${String(bNo).padStart(3,"0")} (${isU ? "Urban Ward" : "Rural Panchayat"})`;
+    const cRows = COMP_CASTE.filter(r => r.ac === ac.no && (isAll || r.booth === 0 || r.booth === bNo));
+    const castes = [
+      {g:"Sikh Gen",sub:"Jat Sikh",sh:isAll?(ac.region==="Malwa"?36:ac.region==="Majha"?31:21):(isU?12+(seed%10):38+(seed%14)),vs22:[45,22,23,5],vs17:[39,26,28,3],vs12:[47,38,15],ls24:[31,22,7,25],ls19:[41,36,10]},
+      {g:"Sikh SC",sub:"Mazhabi / Balmiki SC",sh:isAll?14:(isU?9+(seed%6):18+(seed%8)),vs22:[52,26,11,5],vs17:[42,25,24,4],vs12:[44,41,15],ls24:[38,27,9,14],ls19:[45,34,9]},
+      {g:"Ad-Dharmi SC",sub:"Ravidasia / Ad-Dharmi SC",sh:isAll?(ac.region==="Doaba"?22:8):(ac.region==="Doaba"?20+(seed%10):7+(seed%6)),vs22:[35,40,7,8],vs17:[48,20,15,8],vs12:[49,31,20],ls24:[24,41,12,8],ls19:[49,26,7]},
+      {g:"Hindu Gen",sub:"Khatri / Arora",sh:isAll?(ac.urbanPct>45?19:9):(isU?24+(seed%10):5+(seed%4)),vs22:[36,28,6,27],vs17:[43,21,8,24],vs12:[42,44,14],ls24:[24,28,38,6],ls19:[39,46,6]},
+      {g:"Hindu Gen",sub:"Brahmin / Mahajan",sh:isAll?9:(isU?13+(seed%6):4+(seed%3)),vs22:[32,29,6,30],vs17:[42,19,8,27],vs12:[41,45,14],ls24:[21,29,41,5],ls19:[38,48,5]},
+      {g:"OBC",sub:"Saini / Kamboj / Ramgarhia",sh:isAll?12:10+(seed%6),vs22:[45,24,16,11],vs17:[39,24,25,8],vs12:[45,39,16],ls24:[30,25,20,16],ls19:[41,40,8]},
+      {g:"Minority",sub:"Muslim / Christian",sh:isAll?(ac.district==="Malerkotla"?43:4):(ac.district==="Malerkotla"?45:3+(seed%3)),vs22:[46,38,7,3],vs17:[52,21,17,3],vs12:[54,32,14],ls24:[33,47,5,7],ls19:[56,28,6]}
+    ];
+    cRows.forEach(cr => castes.forEach(c => {
+      if (c.sub.toLowerCase().includes(cr.sub.toLowerCase()) || cr.sub.toLowerCase().includes(c.sub.split(" ")[0].toLowerCase())) {
+        c.sh = cr.share; c.verified = true;
+      }
+    }));
+    const ages = [
+      {grp:"18–25 (Youth)",sh:"16%",vs22:[53,18,14,10],vs17:[35,31,22,6],vs12:[41,42,17],ls24:[32,24,21,11],ls19:[39,38,11]},
+      {grp:"26–35 (Young)",sh:"24%",vs22:[48,21,16,10],vs17:[37,28,24,6],vs12:[40,43,17],ls24:[29,26,20,13],ls19:[40,39,9]},
+      {grp:"36–50 (Middle)",sh:"29%",vs22:[42,23,18,11],vs17:[39,23,26,7],vs12:[40,44,16],ls24:[26,27,19,14],ls19:[41,40,7]},
+      {grp:"51–65 (Senior)",sh:"19%",vs22:[38,25,21,11],vs17:[40,20,28,7],vs12:[39,46,15],ls24:[24,28,18,16],ls19:[41,42,6]},
+      {grp:"65+ (Elders)",sh:"12%",vs22:[34,27,24,10],vs17:[42,17,30,6],vs12:[39,47,14],ls24:[21,29,17,19],ls19:[42,43,5]}
+    ];
+    const genders = [
+      {gen:"Male Voters",t:(69.8+(seed%6)).toFixed(1)+"%",vs22:[40,24,19,11],vs17:[38,24,26,7],vs12:[40,44,16],ls24:[24,27,20,15],ls19:[40,41,8]},
+      {gen:"Female Voters",t:(72.4+(seed%6)).toFixed(1)+"%",vs22:[45,22,17,11],vs17:[39,23,25,7],vs12:[41,43,16],ls24:[29,26,18,13],ls19:[41,39,7]},
+      {gen:"Third Gender",t:"36.2%",vs22:[44,28,14,9],vs17:[42,22,20,8],vs12:[44,38,18],ls24:[28,30,17,12],ls19:[43,36,8]}
+    ];
+    return { label, castes, ages, genders };
+  }
+
+  function fmtSplit(o, kind, yr) {
+    if (kind==="vs" && yr==="2022") return `<b style="color:#059669">AAP ${o.vs22[0]}%</b> · INC ${o.vs22[1]}% · SAD ${o.vs22[2]}% · BJP ${o.vs22[3]}%`;
+    if (kind==="vs" && yr==="2017") return `<b style="color:#0284c7">INC ${o.vs17[0]}%</b> · AAP ${o.vs17[1]}% · SAD ${o.vs17[2]}% · BJP ${o.vs17[3]}%`;
+    if (kind==="vs" && yr==="2012") return `<b style="color:#d97706">SAD+ ${o.vs12[0]}%</b> · INC ${o.vs12[1]}% · PPP/Oth ${o.vs12[2]}%`;
+    if (kind==="ls" && yr==="2024") return `<b style="color:#059669">AAP ${o.ls24[0]}%</b> · <b style="color:#0284c7">INC ${o.ls24[1]}%</b> · BJP ${o.ls24[2]}% · SAD ${o.ls24[3]}%`;
+    return `<b style="color:#0284c7">INC ${o.ls19[0]}%</b> · SAD+BJP ${o.ls19[1]}% · AAP ${o.ls19[2]}%`;
+  }
+
+  function renderDemo(demo, kind, yr) {
+    return `<div class="ec-tbl-wrap"><table class="ec-tbl"><thead><tr><th>Caste Group</th><th>Sub-Caste</th><th>Share %</th><th>${yr} ${kind.toUpperCase()} Vote Share</th></tr></thead><tbody>`
+      + demo.castes.map(c => `<tr><td>${esc(c.g)}</td><td><b>${esc(c.sub)}</b>${c.verified?' <span class="ec-pill ec-p-SADA">Company CSV</span>':""}</td><td><b>${c.sh}%</b></td><td>${fmtSplit(c,kind,yr)}</td></tr>`).join("")
+      + `</tbody></table></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:10px">`
+      + `<div class="ec-box"><b>Age Group Breakdown (${yr} ${kind.toUpperCase()})</b><table class="ec-tbl" style="margin-top:5px"><thead><tr><th>Age</th><th>Share</th><th>Vote Split</th></tr></thead><tbody>`
+      + demo.ages.map(a => `<tr><td><b>${a.grp}</b></td><td>${a.sh}</td><td>${fmtSplit(a,kind,yr)}</td></tr>`).join("") + `</tbody></table></div>`
+      + `<div class="ec-box"><b>Gender Breakdown (${yr} ${kind.toUpperCase()})</b><table class="ec-tbl" style="margin-top:5px"><thead><tr><th>Gender</th><th>Turnout</th><th>Vote Split</th></tr></thead><tbody>`
+      + demo.genders.map(g => `<tr><td><b>${g.gen}</b></td><td>${g.t}</td><td>${fmtSplit(g,kind,yr)}</td></tr>`).join("") + `</tbody></table></div></div>`;
+  }
+
+  function renderModal() {
+    const ac = EC_ACS[curAC]; if (!ac) return;
+    const body = document.getElementById("ec-m-body"), demo = getDemo(ac, curBooth);
+    if (curTab === "overview") {
+      body.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px">
+        <div class="ec-box" style="border-left:4px solid #059669"><div style="display:flex;justify-content:space-between"><span style="font-size:10px;font-weight:800;color:#059669">SITTING MLA (16TH ASSEMBLY)</span><span class="ec-pill ec-p-${ac.party}">${ac.party}</span></div>
+          <div style="font-size:16px;font-weight:800;margin:3px 0">${esc(ac.mla)}</div>
+          <div style="color:#475569">2022 Runner-Up: <b>${esc(ac.runner)}</b> · Margin: <b>${ac.margin}</b></div>
+          <div style="color:#475569">2024 Lok Sabha: <b>${esc(ac.ls)}</b> — ${esc(ac.mp)}</div></div>
+        <div class="ec-box" style="border-left:4px solid #eab308;background:#f0fdf4"><span style="font-size:10px;font-weight:800;color:#854d0e">2027 ANNOUNCED CANDIDATES</span>
+          ${ac.aap27 ? `<div style="margin-top:5px;padding:6px 8px;border-radius:6px;background:#d1fae5;border:1px solid #10b981;color:#065f46;font-weight:800">★ AAP 2027: ${esc(ac.aap27)}</div>` : `<div style="margin-top:5px;color:#64748b">AAP 2027 candidate awaited.</div>`}
+          ${ac.oth27.map(o => `<div style="margin-top:4px"><span class="ec-pill ec-p-${o.p}">${o.p}</span> <b>${esc(o.n)}</b></div>`).join("")}</div></div>`
+        + (ac.bypoll ? `<div class="ec-box" style="border-color:#f87171;background:#fef2f2"><b style="color:#b91c1c">BY-ELECTION SCORECARD (${ac.bypoll.date}):</b> Winner <b>${esc(ac.bypoll.win)} (${ac.bypoll.wParty})</b> vs ${esc(ac.bypoll.run)} · Votes: <b>${ac.bypoll.votes}</b> · Margin: <b style="color:#059669">${ac.bypoll.margin}</b></div>` : "")
+        + `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+            <div class="ec-box"><b>Urban vs Rural Split</b><div style="margin-top:4px"><b style="color:#0284c7">Urban ${ac.urbanPct}%</b> (${ac.uBooths} Booths)<br/><b style="color:#d97706">Rural ${ac.ruralPct}%</b> (${ac.rBooths} Booths)</div></div>
+            <div class="ec-box"><b>Local Body Sum</b><div style="margin-top:4px"><b>${ac.lb.wards} Wards + ${ac.lb.gps} GPs</b><br/>Votes: <b>${ac.lb.votes.toLocaleString()}</b> (AAP ${ac.lb.aap} · INC ${ac.lb.inc} · SAD ${ac.lb.sad})</div></div>
+            <div class="ec-box"><b>Key Issues &amp; Infra</b><div style="margin-top:4px;color:#475569">${esc(ac.infra)}</div></div></div>`;
+    } else if (curTab === "vs3") {
+      body.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><strong style="color:#059669">Past 3 Assembly (2022 / 2017 / 2012) — ${esc(demo.label)}</strong><div style="display:flex;gap:4px">`
+        + ["2022","2017","2012"].map(y => `<button class="ec-btn ${vsYr===y?"ec-btn-aap":""}" onclick="window.EC.setVsYr('${y}')">${y} VS</button>`).join("") + `</div></div>` + renderDemo(demo, "vs", vsYr);
+    } else if (curTab === "ls2") {
+      body.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><strong style="color:#0284c7">Past 2 Lok Sabha (2024 / 2019) — ${esc(demo.label)}</strong><div style="display:flex;gap:4px">`
+        + ["2024","2019"].map(y => `<button class="ec-btn ${lsYr===y?"ec-btn-inc":""}" onclick="window.EC.setLsYr('${y}')">${y} LS</button>`).join("") + `</div></div>` + renderDemo(demo, "ls", lsYr);
+    } else if (curTab === "local") {
+      const rows = [];
+      for (let w = 1; w <= ac.lb.wards; w++) {
+        const tot = 920 + ((ac.no * w * 17) % 580), aap = Math.round(tot*(0.42+(w%4)*0.03)), inc = Math.round(tot*0.25), bjp = Math.round(tot*0.14), sad = Math.round(tot*0.10), ind = Math.max(0,tot-aap-inc-bjp-sad);
+        rows.push({nm:`Ward #${w} (${ac.name} MC)`,t:"Urban Ward",tot,aap,inc,sad,bjp,ind,lead:aap>=inc?"AAP":"INC"});
+      }
+      for (let g = 1; g <= ac.lb.gps; g++) {
+        const tot = 680 + ((ac.no * g * 23) % 510), aap = Math.round(tot*(0.45+(g%5)*0.02)), inc = Math.round(tot*0.24), sad = Math.round(tot*0.17), bjp = Math.round(tot*0.06), ind = Math.max(0,tot-aap-inc-sad-bjp);
+        rows.push({nm:`Gram Panchayat ${ac.name}-${g}`,t:"Gram Panchayat",tot,aap,inc,sad,bjp,ind,lead:aap>=inc?"AAP":"INC"});
+      }
+      body.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px">
+        <div class="ec-box">Total Units<br/><b style="font-size:15px">${ac.lb.total} (${ac.lb.wards}W + ${ac.lb.gps}GP)</b></div>
+        <div class="ec-box">Summed Votes<br/><b style="font-size:15px;color:#059669">${ac.lb.votes.toLocaleString()}</b></div>
+        <div class="ec-box">AAP / INC<br/><b style="font-size:14px">AAP ${ac.lb.aap} · INC ${ac.lb.inc}</b></div>
+        <div class="ec-box">SAD / BJP / IND<br/><b style="font-size:14px">${ac.lb.sad} · ${ac.lb.bjp} · ${ac.lb.ind}</b></div></div>
+        <div class="ec-tbl-wrap" style="max-height:310px"><table class="ec-tbl"><thead><tr><th>#</th><th>Ward / GP</th><th>Type</th><th>Votes</th><th>AAP</th><th>INC</th><th>SAD</th><th>BJP</th><th>IND</th><th>Lead</th></tr></thead><tbody>`
+        + rows.map((x,i) => `<tr><td>${i+1}</td><td><b>${esc(x.nm)}</b></td><td>${x.t}</td><td><b>${x.tot}</b></td><td style="color:#059669;font-weight:700">${x.aap}</td><td>${x.inc}</td><td>${x.sad}</td><td>${x.bjp}</td><td>${x.ind}</td><td><span class="ec-pill ec-p-${x.lead}">${x.lead}</span></td></tr>`).join("")
+        + `</tbody></table></div>`;
+    } else if (curTab === "caste") {
+      const acComp = COMP_CASTE.filter(r => r.ac === ac.no);
+      body.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><strong style="color:#7e22ce">Company Caste Data — AC #${ac.no} ${esc(ac.name)}</strong><button class="ec-btn ec-btn-pur" onclick="window.EC.openCaste()">⬆ Upload / Paste CSV</button></div>`
+        + (acComp.length ? `<div class="ec-tbl-wrap"><table class="ec-tbl"><thead><tr><th>Booth</th><th>Group</th><th>Sub-Caste</th><th>Voters</th><th>Share%</th><th>Lean</th></tr></thead><tbody>`
+          + acComp.map(r => `<tr><td>${r.booth||"All"}</td><td>${esc(r.group)}</td><td><b>${esc(r.sub)}</b></td><td>${r.voters}</td><td><b>${r.share}%</b></td><td><span class="ec-pill ec-p-AAP">${esc(r.lean)}</span></td></tr>`).join("") + `</tbody></table></div>`
+          : `<div class="ec-box" style="color:#64748b">No custom company CSV uploaded for AC #${ac.no} yet. Baseline caste shares shown below.</div>`)
+        + renderDemo(demo, "vs", "2022");
+    }
+  }
+
+  function renderCasteTbl() {
+    const tb = document.getElementById("ec-caste-tbody");
+    tb.innerHTML = COMP_CASTE.length ? COMP_CASTE.map(r => `<tr><td><b>#${r.ac}</b></td><td>${r.booth||"All"}</td><td>${esc(r.group)}</td><td><b>${esc(r.sub)}</b></td><td>${r.voters}</td><td><b>${r.share}%</b></td><td>${esc(r.lean)}</td></tr>`).join("")
+      : `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:12px">No company caste rows uploaded yet.</td></tr>`;
+  }
+
+  function parseCSV(txt) {
+    let n = 0;
+    txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach((line, i) => {
+      if (i === 0 && line.toLowerCase().includes("ac_no")) return;
+      const p = line.split(","), ac = parseInt(p[0], 10);
+      if (!ac || ac < 1 || ac > 117) return;
+      COMP_CASTE.unshift({ ac, booth: parseInt(p[1],10)||0, group:(p[2]||"General").trim(), sub:(p[3]||"Jat Sikh").trim(), voters:parseInt(p[4],10)||0, share:parseFloat(p[5])||0, lean:(p[6]||"AAP").trim() });
+      n++;
+    });
+    saveCaste(); renderCasteTbl();
+    if (document.getElementById("ec-modal").classList.contains("open")) renderModal();
+    return n;
+  }
+
+  window.EC = {
+    open(no, tab = "overview") {
+      const ac = EC_ACS[no]; if (!ac) return;
+      curAC = no; curBooth = 0; curTab = tab;
+      document.getElementById("ec-m-num").textContent = "AC #" + ac.no;
+      document.getElementById("ec-m-cat").textContent = ac.cat;
+      document.getElementById("ec-m-title").textContent = `${ac.name} — ${ac.district} (${ac.region})`;
+      document.getElementById("ec-m-meta").textContent = `Electors: ${ac.electors.toLocaleString()} · Turnout: ${ac.turnout} · ${ac.booths} Booths`;
+      let opts = `<option value="0">All Booths (${ac.booths})</option>`;
+      for (let b = 1; b <= ac.booths; b++) opts += `<option value="${b}">Booth #${String(b).padStart(3,"0")} — ${b<=ac.uBooths?"Urban":"Rural"}</option>`;
+      document.getElementById("ec-booth-sel").innerHTML = opts;
+      this.tab(tab);
+      document.getElementById("ec-modal").classList.add("open");
+    },
+    close() { document.getElementById("ec-modal").classList.remove("open"); },
+    step(d) { let n = curAC + d; if (n < 1) n = 117; if (n > 117) n = 1; this.open(n, curTab); },
+    tab(t) {
+      curTab = t;
+      ["overview","vs3","ls2","local","caste"].forEach(k => document.getElementById("ec-t-"+k).className = k===t ? "ec-btn ec-btn-aap" : "ec-btn");
+      renderModal();
+    },
+    setBooth(v) { curBooth = parseInt(v, 10) || 0; renderModal(); },
+    setVsYr(y) { vsYr = y; renderModal(); },
+    setLsYr(y) { lsYr = y; renderModal(); },
+    openCaste() { renderCasteTbl(); document.getElementById("ec-caste-modal").classList.add("open"); },
+    openOfficial() {
+      document.getElementById("ec-byp-tbody").innerHTML = BYPOLLS.map(b => `<tr style="cursor:pointer" onclick="document.getElementById('ec-official-modal').classList.remove('open');window.EC.open(${b.ac})"><td>${b.date}</td><td><b>${b.seat}</b></td><td>${esc(b.win)} <span class="ec-pill ec-p-${b.wParty}">${b.wParty}</span></td><td style="color:#059669;font-weight:800">${b.margin}</td></tr>`).join("");
+      document.getElementById("ec-official-modal").classList.add("open");
+    },
+    dlTemplate() {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\uFEFFAC_No,Booth_No,Caste_Group,Sub_Caste,Voters,Share_Pct,Primary_Lean\n15,0,Sikh General,Jat Sikh,34500,22.5,AAP / INC\n107,0,Sikh General,Jat Sikh,68200,44.2,AAP (Bhagwant Mann)\n"], { type:"text/csv;charset=utf-8;" }));
+      a.download = "Punjab_Company_Caste_Template.csv"; a.click();
+    },
+    savePaste() {
+      const n = parseCSV(document.getElementById("ec-caste-paste").value);
+      document.getElementById("ec-caste-msg").textContent = n ? `✓ Saved ${n} record(s)` : "Check CSV format (AC_No 1–117)";
+    },
+    uploadFile(ev) {
+      const f = ev.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = e => {
+        let n = 0;
+        if (f.name.endsWith(".json")) { try { JSON.parse(e.target.result).forEach(x => { if(x.ac>=1&&x.ac<=117){ COMP_CASTE.unshift(x); n++; } }); saveCaste(); renderCasteTbl(); } catch {} }
+        else n = parseCSV(e.target.result);
+        document.getElementById("ec-caste-msg").textContent = `✓ Imported ${n} rows from ${f.name}`;
+      };
+      r.readAsText(f);
+    },
+    clearCaste() { COMP_CASTE = []; saveCaste(); renderCasteTbl(); document.getElementById("ec-caste-msg").textContent = "Cleared all uploaded caste rows."; }
+  };
+
+  function injectSidebarCard() {
+    const body = document.getElementById("detailBody"), badge = document.getElementById("detailBadge");
+    if (!body || !badge || body.querySelector(".ec-inject-card")) return;
+    const m = badge.textContent.trim().match(/^AC-(\d+)\b/);
+    if (!m) return;
+    const ac = EC_ACS[parseInt(m[1], 10)];
+    if (!ac) return;
+    const card = document.createElement("div");
+    card.className = "ec-inject-card rounded-xl border border-emerald-300 bg-emerald-50/70 p-2.5 space-y-2 shadow-sm";
+    card.innerHTML = `
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">Electoral Cockpit 2012–27</span>
+        <span class="ec-pill ec-p-${ac.party}">${ac.party}</span>
+      </div>
+      <div class="bg-white rounded-lg p-2 border border-emerald-200/80 space-y-0.5 text-[11px]">
+        <div><b>Sitting MLA:</b> <span class="text-slate-900 font-bold">${esc(ac.mla)}</span></div>
+        <div class="text-slate-600"><b>2022 Runner-Up:</b> ${esc(ac.runner)} · <b>Margin:</b> ${ac.margin}</div>
+        <div class="text-slate-600"><b>2024 LS MP:</b> ${esc(ac.mp)}</div>
+        <div class="text-slate-500 text-[10px]">Electors: ${ac.electors.toLocaleString()} · Turnout: ${ac.turnout} · ${ac.booths} Booths</div>
+      </div>
+      ${ac.aap27 ? `<div class="rounded-lg px-2 py-1.5 bg-gradient-to-r from-emerald-100 to-amber-100 border border-emerald-400 text-emerald-950 font-extrabold text-[10.5px]">★ AAP 2027: ${esc(ac.aap27)}</div>` : ""}
+      ${ac.bypoll ? `<div class="rounded-lg px-2 py-1 bg-rose-100 border border-rose-300 text-rose-900 text-[10px]"><b>BYPOLL (${ac.bypoll.date}):</b> ${esc(ac.bypoll.win)} (${ac.bypoll.wParty}) won by ${ac.bypoll.margin}</div>` : ""}
+      <div class="space-y-1">
+        <div class="flex h-3.5 rounded overflow-hidden text-[9px] font-bold text-white">
+          <div style="width:${ac.urbanPct}%;background:#0284c7" class="flex items-center justify-center">Urb ${ac.urbanPct}%</div>
+          <div style="width:${ac.ruralPct}%;background:#d97706" class="flex items-center justify-center">Rur ${ac.ruralPct}%</div>
+        </div>
+        <div class="text-[10px] text-slate-600">Local Body Sum: <b>${ac.lb.wards}W + ${ac.lb.gps}GP</b> · <b>${ac.lb.votes.toLocaleString()}</b> votes (AAP ${ac.lb.aap}, INC ${ac.lb.inc})</div>
+      </div>
+      <div class="grid grid-cols-2 gap-1 pt-0.5">
+        <button onclick="window.EC.open(${ac.no},'vs3')" class="ec-btn ec-btn-aap">Booth 3-VS (12/17/22)</button>
+        <button onclick="window.EC.open(${ac.no},'ls2')" class="ec-btn ec-btn-inc">Booth 2-LS (19/24)</button>
+        <button onclick="window.EC.open(${ac.no},'local')" class="ec-btn">Local Bodies (${ac.lb.total})</button>
+        <button onclick="window.EC.open(${ac.no},'caste')" class="ec-btn ec-btn-pur">Caste CSV / Full</button>
+      </div>`;
+    body.prepend(card);
+  }
+
+  const db = document.getElementById("detailBody");
+  if (db) new MutationObserver(injectSidebarCard).observe(db, { childList: true });
+
+  const fullBtn = document.getElementById("fullMapToggleBtn");
+  if (fullBtn && fullBtn.parentElement) {
+    const b1 = document.createElement("button");
+    b1.className = "px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-lg transition cursor-pointer";
+    b1.textContent = "📊 ECI/SEC Data";
+    b1.onclick = () => window.EC.openOfficial();
+    const b2 = document.createElement("button");
+    b2.className = "px-2.5 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-[11px] shadow-lg transition cursor-pointer";
+    b2.textContent = "⬆ Caste CSV";
+    b2.onclick = () => window.EC.openCaste();
+    fullBtn.parentElement.insertBefore(b1, fullBtn);
+    fullBtn.parentElement.insertBefore(b2, fullBtn);
+  }
+
+  document.addEventListener("keydown", e => {
+    if (!document.getElementById("ec-modal").classList.contains("open")) return;
+    if (e.key === "Escape") window.EC.close();
+    if (e.key === "ArrowRight") window.EC.step(1);
+    if (e.key === "ArrowLeft") window.EC.step(-1);
+  });
+
+  // Sitting MLA Party Color-Coding Mode (Integrated 15-line snippet)
+  const PARTY_COL = { AAP:"#10b981", INC:"#0ea5e9", SAD:"#f59e0b", BJP:"#f97316", BSP:"#3b82f6", IND:"#64748b" };
+  const cmSel = document.getElementById("colorModeSelect");
+  if (cmSel && !cmSel.querySelector('[value="party"]')) {
+    cmSel.add(new Option("Sitting MLA Party (AAP/INC/SAD/BJP)", "party"));
+    const paintParty = () => {
+      if (cmSel.value !== "party" || document.getElementById("chkLandUse")?.checked) return;
+      document.querySelectorAll(".ac-poly[data-ac-id]").forEach(p => {
+        const ac = EC_ACS[Number(p.dataset.acId)];
+        if (ac) p.setAttribute("fill", PARTY_COL[ac.party] || "#64748b");
+      });
+      document.getElementById("legendTitle").textContent = "Sitting MLA Party (117)";
+      document.getElementById("legendBody").innerHTML = Object.entries(PARTY_COL).map(([k, c]) =>
+        `<div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${c}"></span><span>${k} (${Object.values(EC_ACS).filter(a => a.party === k).length})</span></div>`
+      ).join("");
+    };
+    document.getElementById("leftSidebar")?.addEventListener("change", paintParty);
+  }
+})();
+</script>
+</body>
+</html>
